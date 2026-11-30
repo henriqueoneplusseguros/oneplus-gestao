@@ -4757,7 +4757,7 @@ function consCardHtml(l, agoraISO){
     '<div class="muted">'+escapeHtml(consResumoBem(l))+' · '+escapeHtml(l.vendedor||"—")+'</div>'+
     '<div style="margin-top:4px;font-weight:600;">'+(l.valor_credito? 'Crédito '+fmtMoney(l.valor_credito) : 'Crédito a definir')+'</div>'+
     (l.parcela_estimada? '<div class="muted op-card-idades">Parcela ~'+fmtMoney(l.parcela_estimada)+(l.prazo_meses? ' · '+l.prazo_meses+' meses' : '')+'</div>' : '')+
-    (l.etapa==="Ganho"? '<div class="kanban-card-noopen" style="margin-top:8px;padding:8px 10px;border-radius:10px;background:var(--surface-2);font-size:12.5px;">Comissão <b>'+fmtMoney(consComissaoDe(l))+'</b> <span class="muted">('+consPctTxt(l.comissao_pct)+')</span>'+
+    (l.etapa==="Ganho"? '<div class="kanban-card-noopen" style="margin-top:8px;padding:8px 10px;border-radius:10px;background:var(--surface-2);font-size:12.5px;">Comissão <b>'+fmtMoney(consComissaoDe(l))+'</b> <span class="muted">('+consPctTxt(consPctDe(l))+')</span> <button type="button" class="linklike" data-cons-pct="'+l.id+'" title="Ajustar o % de comissão desta cota">✎ ajustar %</button>'+
       '<button type="button" class="btn btn-primary btn-sm" data-cons-assinar="'+l.id+'" style="display:block;width:100%;margin-top:7px;">Contrato assinado ✓</button></div>' : '')+
     consTarefasCardHtml(l, agoraISO)+
     '<select class="kanban-card-noopen" data-cons-etapa="'+l.id+'" style="margin-top:8px;">'+CONS_ETAPAS.map(function(e){ return '<option'+(l.etapa===e?' selected':'')+'>'+e+'</option>'; }).join("")+'</select>'+
@@ -4777,7 +4777,7 @@ function viewConsorcio(){
   var idsVisiveis = {}; base.forEach(function(l){ idsVisiveis[l.id]=1; });
   var atrasadas = state.consorcio_tarefas.filter(function(t){ return idsVisiveis[t.lead_id] && t.status!=="Concluída" && t.vencimento_em && t.vencimento_em<agoraISO; });
   var header = '<div class="topbar"><div><h1>Funil Consórcio</h1><div class="desc">'+abertos.length+' oportunidade(s) em aberto · arraste o cartão entre as etapas ou clique para ver os detalhes</div></div>'+
-    '<div class="rowflex"><button class="btn btn-primary" id="cons-novo">+ Nova oportunidade</button></div></div>';
+    '<div class="rowflex">'+consPctPadraoBtn()+'<button class="btn btn-primary" id="cons-novo">+ Nova oportunidade</button></div></div>';
   var tiles = '<div class="tiles">'+
     tile("Crédito em aberto", fmtMoney(soma(abertos)), abertos.length+" oportunidade(s)")+
     tile("Vendido em "+monthLabel(mk), fmtMoney(soma(ganhosMes)), ganhosMes.length+" venda(s)")+
@@ -4997,6 +4997,8 @@ function wireConsorcio(){
   function cada(sel, fn){ Array.prototype.forEach.call(main.querySelectorAll(sel), fn); }
   cada("[data-cons-open]", function(el){ el.addEventListener("click", function(e){ if(e.target.closest("select,button,a,.kanban-card-noopen")) return; openConsPanel(el.getAttribute("data-cons-open")); }); });
   cada("[data-cons-etapa]", function(s){ s.onchange = function(){ consMudarEtapa(s.getAttribute("data-cons-etapa"), s.value); }; });
+  cada("[data-cons-pct]", function(b){ b.onclick = function(){ var l = consLeadPorId(b.getAttribute("data-cons-pct")); if(l) openConsPctModal(l); }; });
+  var pp = document.getElementById("cons-pct-padrao"); if(pp) pp.onclick = openConsPctPadraoModal;
   cada("[data-cons-assinar]", function(b){ b.onclick = function(){ var l = consLeadPorId(b.getAttribute("data-cons-assinar")); if(l) openConsAssinarModal(l); }; });
   cada("[data-cons-editar]", function(b){ b.onclick = function(){ var l = consLeadPorId(b.getAttribute("data-cons-editar")); if(l) openConsLeadModal(l); }; });
   cada("[data-cons-nova-tarefa]", function(b){ b.onclick = function(){ var l = consLeadPorId(b.getAttribute("data-cons-nova-tarefa")); if(l) openConsTarefaModal(l, null); }; });
@@ -5021,7 +5023,9 @@ function wireConsorcio(){
    Enquanto o contrato não é assinado, o negócio fica na coluna "Ganho · aguardando assinatura".
    Marcou "contrato assinado": sai do pipeline e passa a aparecer em Clientes consórcio.
    Colunas novas em consorcio_leads: ver migracao-consorcio-clientes-comissao-2026-11.sql. */
-var CONS_COMISSAO_PADRAO = 3.3;   /* % que a Porto paga à One Plus */
+var CONS_COMISSAO_PADRAO = 3.3;   /* % que a Porto paga à One Plus (reserva, se o padrão não estiver salvo) */
+function consPctPadrao(){ var v = state.params && state.params.consorcio_comissao_padrao; return (v!=null && v!=="" && !isNaN(v)) ? Number(v) : CONS_COMISSAO_PADRAO; }
+function consPctDe(l){ return l.comissao_pct!=null ? Number(l.comissao_pct) : consPctPadrao(); }
 var CONS_SITUACOES = ["Ativo","Contemplado","Cancelado"];
 var consCliFiltro = {busca:"", situacao:"", comissao:""};
 
@@ -5035,7 +5039,7 @@ function consCalcComissao(credito, pct, repassePct, parcelas){
 }
 function consComissaoDe(l){
   if(l.comissao_valor!=null) return Number(l.comissao_valor)||0;
-  return consCalcComissao(consCreditoVenda(l), l.comissao_pct!=null? l.comissao_pct : CONS_COMISSAO_PADRAO, 0, 1).comissao;
+  return consCalcComissao(consCreditoVenda(l), consPctDe(l), 0, 1).comissao;
 }
 function consRecebido(l){ return Number(l.comissao_recebida_valor)||0; }
 function consAReceber(l){ return Math.max(0, Math.round((consComissaoDe(l)-consRecebido(l))*100)/100); }
@@ -5059,7 +5063,7 @@ function consPilula(txt, cor){ return '<span style="display:inline-block;padding
 /* Ficha da venda (abre ao marcar Ganho; também serve para editar depois) */
 function openConsGanhoModal(l, depois){
   var ja = l.etapa==="Ganho";
-  var pct = l.comissao_pct!=null ? l.comissao_pct : CONS_COMISSAO_PADRAO;
+  var pct = consPctDe(l);
   var rep = l.repasse_pct!=null ? l.repasse_pct : 0;
   var body = '<div class="muted" style="margin-bottom:10px;">Preencha os dados do contrato. A comissão é calculada sozinha sobre o crédito contratado.</div>'+
     '<div class="field row2"><div class="field"><label>Data da venda</label><input id="cg-data" type="date" value="'+escapeHtml(l.data_ganho || todayISO())+'"></div>'+
@@ -5152,6 +5156,53 @@ function openConsRecebimentoModal(l, depois){
   };
 }
 
+/* Ajuste rápido do % de comissão de uma cota: digita o %, recalcula comissão e repasse */
+function openConsPctModal(l, depois){
+  var cred = consCreditoVenda(l), rp = Number(l.repasse_pct)||0;
+  var body = '<div class="muted" style="margin-bottom:10px;">Crédito contratado: <b>'+fmtMoney(cred)+'</b>. Digite o % desta cota; a comissão é recalculada na hora.</div>'+
+    '<div class="field row2"><div class="field"><label>Comissão One Plus (%)</label><input id="cpx-pct" inputmode="decimal" value="'+consNumBR(consPctDe(l))+'"></div>'+
+    '<div class="field"><label>Repasse ao vendedor(a) (%)</label><input id="cpx-rep" inputmode="decimal" value="'+consNumBR(rp)+'"></div></div>'+
+    '<div id="cpx-calc" style="background:var(--surface-2);border-radius:12px;padding:12px 14px;margin-top:4px;"></div>';
+  openModal("Ajustar comissão — "+escapeHtml(consNomeLead(l)), body, async function(fechar){
+    var pc = parseMoneyBR(document.getElementById("cpx-pct").value), r = parseMoneyBR(document.getElementById("cpx-rep").value);
+    if(!pc && pc!==0){ toast("Informe o %."); return; }
+    var c = consCalcComissao(cred, pc, r, l.comissao_parcelas||1);
+    fechar();
+    var ok = await dbUpdate("consorcio_leads", l.id, {comissao_pct: pc, comissao_valor: c.comissao, repasse_pct: r, repasse_valor: c.repasse});
+    if(ok) toast("Comissão atualizada: "+consPctTxt(pc)+" = "+fmtMoney(c.comissao)+".");
+    if(depois) depois();
+  }, "Salvar comissão");
+  var calc = function(){
+    var pc = parseMoneyBR(document.getElementById("cpx-pct").value), r = parseMoneyBR(document.getElementById("cpx-rep").value);
+    var c = consCalcComissao(cred, pc, r, 1), box = document.getElementById("cpx-calc"); if(!box) return;
+    box.innerHTML = '<div style="display:flex;justify-content:space-between;"><span>Comissão One Plus ('+consPctTxt(pc)+')</span><b>'+fmtMoney(c.comissao)+'</b></div>'+
+      (r? '<div style="display:flex;justify-content:space-between;margin-top:4px;"><span>Repasse ('+consPctTxt(r)+')</span><span>− '+fmtMoney(c.repasse)+'</span></div>' : '')+
+      '<div style="display:flex;justify-content:space-between;margin-top:6px;padding-top:6px;border-top:1px solid var(--border);"><span>Fica para a One Plus</span><b style="color:#2E9E5B;">'+fmtMoney(c.liquido)+'</b></div>';
+  };
+  ["cpx-pct","cpx-rep"].forEach(function(id){ document.getElementById(id).addEventListener("input", calc); });
+  calc();
+  var el = document.getElementById("cpx-pct"); if(el){ el.focus(); el.select(); }
+}
+/* % padrão das próximas vendas (fica salvo nos Parâmetros; só quem tem acesso total altera) */
+function consPctPadraoBtn(){
+  if(state.perfil!=="total") return '';
+  return '<button class="btn btn-ghost" id="cons-pct-padrao" title="% usado nas próximas vendas; cada cota pode ser ajustada">Comissão padrão: '+consPctTxt(consPctPadrao())+' ✎</button>';
+}
+function openConsPctPadraoModal(){
+  var body = '<div class="field"><label>Comissão padrão do consórcio (%)</label><input id="cpp-pct" inputmode="decimal" value="'+consNumBR(consPctPadrao())+'"></div>'+
+    '<div class="muted" style="font-size:12px;">Vale para as próximas vendas marcadas como ganho (ex.: mês de campanha com 4%). Vendas já registradas não mudam — para elas use "✎ ajustar %" em cada cota.</div>';
+  openModal("Comissão padrão", body, async function(fechar){
+    var v = parseMoneyBR(document.getElementById("cpp-pct").value);
+    if(!v){ toast("Informe o %."); return; }
+    fechar();
+    var r = await sb.from("params").update({consorcio_comissao_padrao: v}).eq("id",1);
+    if(r.error){ toast("Erro ao salvar: "+r.error.message); return; }
+    state.params = Object.assign({}, state.params, {consorcio_comissao_padrao: v});
+    toast("Comissão padrão agora é "+consPctTxt(v)+".");
+    render();
+  }, "Salvar");
+}
+
 /* Bloco do painel lateral com contrato e comissão */
 function consVendaPainelHtml(l){
   if(l.etapa!=="Ganho") return "";
@@ -5161,7 +5212,7 @@ function consVendaPainelHtml(l){
     kv("Venda em", l.data_ganho? fmtDateISO(l.data_ganho) : "")+kv("Assinado em", l.data_assinatura? fmtDateISO(l.data_assinatura) : "")+
     kv("Grupo / cota", [l.grupo, l.cota].filter(Boolean).map(escapeHtml).join(" / "))+
     kv("Crédito contratado", fmtMoney(consCreditoVenda(l)))+
-    kv("Comissão One Plus", '<b>'+fmtMoney(consComissaoDe(l))+'</b> <span class="muted">('+consPctTxt(l.comissao_pct)+(l.comissao_parcelas>1? ' · '+l.comissao_parcelas+'x' : '')+')</span>')+
+    kv("Comissão One Plus", '<b>'+fmtMoney(consComissaoDe(l))+'</b> <span class="muted">('+consPctTxt(consPctDe(l))+(l.comissao_parcelas>1? ' · '+l.comissao_parcelas+'x' : '')+')</span> <button type="button" class="linklike" id="consp-pct">✎ ajustar %</button>')+
     (Number(l.repasse_valor)? kv("Repasse vendedor(a)", fmtMoney(l.repasse_valor)+' <span class="muted">('+consPctTxt(l.repasse_pct)+')</span>') : '')+
     kv("Recebido", fmtMoney(consRecebido(l))+' · '+consPilula(st.label, st.cor))+
     (l.contrato_assinado? kv("Situação", escapeHtml(l.situacao||"Ativo")) : '')+
@@ -5172,6 +5223,7 @@ function consVendaPainelHtml(l){
 }
 function wireConsVendaPainel(l, reabrir){
   var b = document.getElementById("consp-venda"); if(b) b.onclick = function(){ openConsGanhoModal(l, reabrir); };
+  var pc = document.getElementById("consp-pct"); if(pc) pc.onclick = function(){ openConsPctModal(l, reabrir); };
   var a = document.getElementById("consp-assinar"); if(a) a.onclick = function(){ openConsAssinarModal(l, reabrir); };
   var r = document.getElementById("consp-receber"); if(r) r.onclick = function(){ openConsRecebimentoModal(l, reabrir); };
 }
@@ -5196,7 +5248,7 @@ function viewConsorcioClientes(){
   var mk = todayMonthKey();
   var doMes = todos.filter(function(l){ return monthKeyFromISO(l.data_assinatura)===mk; });
   var header = '<div class="topbar"><div><h1>Clientes consórcio</h1><div class="desc">Vendas com contrato assinado · saem do funil e ficam aqui com a comissão</div></div>'+
-    '<div class="rowflex"><button class="btn btn-ghost" id="ccl-excel">Exportar Excel</button></div></div>';
+    '<div class="rowflex">'+consPctPadraoBtn()+'<button class="btn btn-ghost" id="ccl-excel">Exportar Excel</button></div></div>';
   var tiles = '<div class="tiles">'+
     tile("Clientes ativos", ativos.length, fmtMoney(soma(ativos, consCreditoVenda))+" em crédito")+
     tile("Assinados em "+monthLabel(mk), doMes.length, "comissão "+fmtMoney(soma(doMes, consComissaoDe)))+
@@ -5219,7 +5271,7 @@ function viewConsorcioClientes(){
           '<td class="num">'+fmtMoney(consCreditoVenda(l))+'</td>'+
           '<td>'+(l.data_assinatura? fmtDateISO(l.data_assinatura) : '—')+'</td>'+
           '<td>'+escapeHtml(l.vendedor||"—")+'</td>'+
-          '<td class="num"><b>'+fmtMoney(consComissaoDe(l))+'</b><div class="muted" style="font-size:11.5px;">'+consPctTxt(l.comissao_pct)+(Number(l.repasse_valor)? ' · repasse '+fmtMoney(l.repasse_valor) : '')+'</div></td>'+
+          '<td class="num"><b>'+fmtMoney(consComissaoDe(l))+'</b><div class="muted" style="font-size:11.5px;"><button type="button" class="linklike kanban-card-noopen" data-ccl-pct="'+l.id+'" title="Ajustar o % de comissão desta cota">'+consPctTxt(consPctDe(l))+' ✎</button>'+(Number(l.repasse_valor)? ' · repasse '+fmtMoney(l.repasse_valor) : '')+'</div></td>'+
           '<td class="num">'+fmtMoney(consRecebido(l))+'<div>'+consPilula(st.label, st.cor)+'</div></td>'+
           '<td class="kanban-card-noopen"><select data-ccl-sit="'+l.id+'" style="min-width:118px;">'+CONS_SITUACOES.map(function(s){ return '<option'+((l.situacao||"Ativo")===s?' selected':'')+'>'+s+'</option>'; }).join("")+'</select></td>'+
           '<td class="kanban-card-noopen" style="white-space:nowrap;">'+(consAReceber(l)>0? '<button class="linklike" data-ccl-receber="'+l.id+'">recebi</button> · ' : '')+'<button class="linklike" data-ccl-venda="'+l.id+'">editar</button></td>'+
@@ -5260,6 +5312,8 @@ function wireConsorcioClientes(){
   cada("[data-cons-open]", function(el){ el.addEventListener("click", function(e){ if(e.target.closest("select,button,a,.kanban-card-noopen")) return; openConsPanel(el.getAttribute("data-cons-open")); }); });
   cada("[data-ccl-sit]", function(s){ s.onchange = function(){ dbUpdate("consorcio_leads", s.getAttribute("data-ccl-sit"), {situacao: s.value}); }; });
   cada("[data-ccl-receber]", function(b){ b.onclick = function(){ var l = consLeadPorId(b.getAttribute("data-ccl-receber")); if(l) openConsRecebimentoModal(l); }; });
+  cada("[data-ccl-pct]", function(b){ b.onclick = function(e){ e.stopPropagation(); var l = consLeadPorId(b.getAttribute("data-ccl-pct")); if(l) openConsPctModal(l); }; });
+  var pp = document.getElementById("cons-pct-padrao"); if(pp) pp.onclick = openConsPctPadraoModal;
   cada("[data-ccl-venda]", function(b){ b.onclick = function(){ var l = consLeadPorId(b.getAttribute("data-ccl-venda")); if(l) openConsGanhoModal(l); }; });
 }
 
