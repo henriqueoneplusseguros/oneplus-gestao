@@ -109,6 +109,8 @@
 
   // ---------- Guia de cada módulo ("me ajude") ----------
   var GUIAS = {
+    'clientes consórcio': ['Como usar Clientes consórcio', 'Aqui ficam as vendas com contrato assinado', 'A comissão já vem calculada; clique em “recebi” quando a Porto pagar', 'Troque a situação para Contemplado ou Cancelado quando acontecer'],
+    'funil consórcio': ['Como usar o Funil Consórcio', 'Arraste o cartão para “Ganho” e preencha a venda: a comissão é calculada sozinha', 'Quando o contrato for assinado, clique em “Contrato assinado ✓”', 'O cliente sai do funil e vai para Clientes consórcio'],
     'painel': ['Comece o dia aqui', 'Veja quem precisa de cuidado nos cards em destaque', 'Confira metas e a projeção de faturamento', 'Clique em qualquer indicador para ir ao módulo'],
     'clientes': ['Como usar Clientes', 'Busque por nome, razão social, CNPJ ou CPF', 'Abra o cliente para ver contrato, vidas e faixa etária', 'Revisões em vermelho pedem contato com o cliente'],
     'funil comercial': ['Como usar o Funil Comercial', 'Cadastre em “+ Nova oportunidade”', 'Arraste o cartão para a próxima etapa', 'Negócio ganho segue sozinho para a Implantação'],
