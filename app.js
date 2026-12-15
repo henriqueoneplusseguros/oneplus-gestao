@@ -2784,7 +2784,7 @@ var CEL_CSS =
 '.cel-marca span{color:#ACA595}'+
 '.cel-pill{display:inline-block;padding:7px 18px;border-radius:999px;background:#A9BDD5;color:#0C2A44;font-weight:800;font-size:13px;letter-spacing:.16em}'+
 '.cel-titulo{font-family:"Instrument Serif",Georgia,serif;font-weight:400;font-size:clamp(46px,7vw,74px);line-height:1;margin:20px 0 12px;color:#fff}'+
-'.cel-detalhe{color:#ACA595;font-size:15px;margin-bottom:24px;letter-spacing:.02em}'+
+'.cel-detalhe{color:#ACA595;font-size:15px;margin-bottom:16px;letter-spacing:.02em}'+
 '.cel-parabens{font-size:25px;font-weight:700}'+
 '.cel-time{font-size:17px;color:#A9BDD5;margin-top:6px}'+
 '.cel-rodape{margin-top:26px;font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:rgba(235,235,235,.62)}'+
@@ -2797,6 +2797,9 @@ var CEL_CSS =
 '@keyframes celPop{0%{transform:scale(.6) translateY(40px);opacity:0}100%{transform:none;opacity:1}}'+
 '@keyframes celBarra{from{transform:scaleX(1)}to{transform:scaleX(0)}}'+
 '@keyframes celSobe{0%{transform:translateY(0) rotate(-5deg)}50%{transform:translateY(-62vh) rotate(5deg)}100%{transform:translateY(-135vh) rotate(-3deg)}}'+
+'.cel-numeros{display:flex;justify-content:center;gap:34px;margin:4px 0 20px}'+
+'.cel-num{font-family:"Instrument Serif",Georgia,serif;font-size:42px;line-height:1.05;color:#fff}'+
+'.cel-num-lbl{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:#A9BDD5;margin-top:4px}'+
 '@media (prefers-reduced-motion: reduce){.cel-card,.cel-barra span{animation:none}}';
 function celConfete(cv, dur){
   var ctx = cv.getContext("2d"), dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
@@ -2832,7 +2835,9 @@ function celebrarVenda(leadOuId){
     var meta = metaValorDoMes(mk), vendido = vendasValorDoMes(mk);
     var nome = currentUserName();
     var mesNome = ["janeiro","fevereiro","março","abril","maio","junho","julho","agosto","setembro","outubro","novembro","dezembro"][parseInt(mk.split("-")[1],10)-1];
-    var detalhes = [l.operadora, l.categoria_plano, l.quantidade_vidas ? l.quantidade_vidas+" vida"+(l.quantidade_vidas==1?"":"s") : ""].filter(Boolean).join(" · ");
+    var detalhes = [l.operadora, l.categoria_plano].filter(Boolean).join(" · ");
+    var valorNeg = l.valor_estimado || 0;
+    var vidas = l.quantidade_vidas || ((l.idades||[]).length) || 0;
     var reduz = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if(!document.getElementById("cel-css")){ var st = document.createElement("style"); st.id = "cel-css"; st.textContent = CEL_CSS; document.head.appendChild(st); }
     var antigo = document.getElementById("cel-root"); if(antigo) antigo.remove();
@@ -2847,9 +2852,13 @@ function celebrarVenda(leadOuId){
         '<div class="cel-pill">✓ GANHO</div>'+
         '<h2 class="cel-titulo">Mais um contrato!</h2>'+
         (detalhes ? '<div class="cel-detalhe">'+escapeHtml(detalhes)+'</div>' : '<div style="height:12px"></div>')+
+        ((valorNeg || vidas) ? '<div class="cel-numeros">'+
+          (valorNeg ? '<div><div class="cel-num">'+fmtMoney(valorNeg)+'</div><div class="cel-num-lbl">valor do contrato / mês</div></div>' : '')+
+          (vidas ? '<div><div class="cel-num">'+vidas+'</div><div class="cel-num-lbl">'+(vidas==1 ? 'vida' : 'vidas')+'</div></div>' : '')+
+        '</div>' : '')+
         '<div class="cel-parabens">Parabéns'+(nome ? ', '+escapeHtml(nome) : '')+'! 🎉</div>'+
         '<div class="cel-time">Parabéns, time One Plus 💙</div>'+
-        (rodape ? '<div class="cel-rodape">'+rodape+'</div>' : '')+
+        
         '<div class="cel-barra"><span></span></div>'+
       '</div>';
     document.body.appendChild(root);
@@ -2866,9 +2875,19 @@ function celebrarVenda(leadOuId){
     if(!reduz) celConfete(root.querySelector(".cel-confete"), 10000);
   } catch(e){ console.error("celebração", e); }
 }
-if(/[?&]celebrar=/.test(location.search)){
-  setTimeout(function(){ celebrarVenda({operadora:"Amil", categoria_plano:"Black", quantidade_vidas:12}); }, 3500);
-}
+/* ?celebrar=1 mostra um exemplo; ?celebrar=<id do negócio> repete a celebração daquele negócio. */
+(function(){
+  var m = location.search.match(/[?&]celebrar=([^&]+)/); if(!m) return;
+  var alvo = decodeURIComponent(m[1]);
+  if(alvo.length < 10){ setTimeout(function(){ celebrarVenda({operadora:"Amil", categoria_plano:"Black", quantidade_vidas:12, valor_estimado:25000}); }, 3500); return; }
+  var tent = 0;
+  var timer = setInterval(function(){
+    tent++;
+    var l = (state.leads||[]).filter(function(x){ return x.id===alvo; })[0];
+    if(l){ clearInterval(timer); setTimeout(function(){ celebrarVenda(l); }, 800); }
+    else if(tent > 60){ clearInterval(timer); }
+  }, 500);
+})();
 async function setLeadEtapa(leadId, novaEtapa, motivoPerda){
   var lead = state.leads.filter(function(l){ return l.id===leadId; })[0];
   var patch = {etapa: novaEtapa, etapa_atualizada_em: new Date().toISOString()};
