@@ -17,7 +17,7 @@ var PRODUTOS = ["Saúde","Vida","Consórcio"];
 var ETAPAS = ["Qualificação","Primeiro Contato","Proposta Enviada","Negociação","Ganho","Perdido"];
 var LIMITE_DIAS_PARADO = 14; // acima disso o cartão ganha o selo de "negócio parado"
 var MOTIVOS_PERDA = ["Preço","Concorrência","Sem retorno do cliente","Desistiu","Desistência após fechamento (durante a implantação)","Recusa da operadora (sem solução)","Outro"];
-var OPERADORAS = ["Omint","Care Plus","Amil","SulAmérica","Bradesco","NotreDame","Prevent Sênior","MedSênior","Porto Seguro","São Cristóvão","Ever","Alice","Outros"];
+var OPERADORAS = ["Omint","Care Plus","Amil","SulAmérica","Bradesco","NotreDame","Prevent Sênior","MedSênior","Porto Seguro","Seguros Unimed","São Cristóvão","Ever","Alice","Outros"];
 var CANAIS = ["WhatsApp","Ligação","E-mail","Presencial"];
 var CANAIS_TAREFA = ["Ligar","Reunião","WhatsApp","E-mail","Outro"];
 var ATIVIDADE_ICON = {"Ligar":"📞","Reunião":"🤝","WhatsApp":"💬","E-mail":"✉️","Outro":"•"};
@@ -873,7 +873,7 @@ function clienteFormHtml(c, deps, opts){
   '<div class="field row2"><div class="field"><label>Vigência (fim, calculado)</label><input type="date" id="f-vig-fim" value="'+(c.vigencia_fim||"")+'"></div><div class="field"><label>&nbsp;</label><div class="muted" style="font-size:11.5px;padding-top:8px;">Calculado a partir do início + duração — pode ajustar manualmente se precisar.</div></div></div>'+
   '<div class="field row2"><div class="field"><label>Categoria contratada (da tabela)</label><select id="f-categoria" data-atual="'+escapeHtml(c.categoria_contratada||"")+'"><option value="">—</option></select><span class="muted op-valor-hint" id="f-categoria-hint"></span></div>'+
     '<div class="field"><label>&nbsp;</label><div class="op-soma-tabela" id="f-soma-tabela"></div></div></div>'+
-  '<div class="field row3">'+moneyFieldHtml("f-valor-benef", c.valor_por_beneficiario, "Valor do titular (R$)")+moneyFieldHtml("f-valor-total", c.valor_contrato_total, "Valor do contrato total (R$)")+moneyFieldHtml("f-bonus", c.bonus_parcela4||0, "Bônus parcela 4 (R$, opcional)")+'</div>'+
+  '<div class="field row3">'+moneyFieldHtml("f-valor-benef", c.valor_por_beneficiario, "Valor do titular (R$)")+moneyFieldHtml("f-valor-total", c.valor_contrato_total, "Valor do contrato total (R$)")+moneyFieldHtml("f-bonus", c.bonus_parcela4||0, "Bônus parcela 4 (R$, opcional)")+'</div>'+iofBoxHtml("f")+
   '<div class="field row3"><div class="field"><label>Data de fechamento (p/ comissão)</label><input type="date" id="f-fechamento" value="'+(c.data_fechamento||c.data_inclusao||"")+'"></div><div class="field"><label>Última revisão de plano</label><input type="date" id="f-revisao" value="'+(c.ultima_revisao||"")+'"></div><div class="field"><label>Status</label><select id="f-status"><option'+(c.status==="Ativo"?' selected':'')+'>Ativo</option><option'+(c.status==="Cancelado"?' selected':'')+'>Cancelado</option></select></div></div>'+
   '<div class="field row3"><div class="field"><label>Reajuste (índice %)</label><input type="number" step="0.01" id="f-reajuste-pct" value="'+(c.percentual_reajuste||"")+'" placeholder="ex: 8,5"></div><div class="field"><label>&nbsp;</label><button type="button" class="btn btn-ghost" id="btn-aplicar-reajuste">Aplicar reajuste ao valor do contrato</button></div><div class="field"><label>Último reajuste em</label><input type="date" id="f-reajuste-data" value="'+(c.data_ultimo_reajuste||"")+'" readonly></div></div>'+
   '</fieldset>'+
@@ -1070,6 +1070,7 @@ function refreshTitularSelects(){
   });
 }
 function wireClienteFormExtra(){
+wireIofBox("f-valor-total", "f", function(){ var v = function(id){ var e = document.getElementById(id); return e ? e.value : ""; }; return v("f-plano")+" "+v("f-categoria"); });
   var btnMostrarSenha = document.getElementById("f-portal-mostrar");
   if(btnMostrarSenha) btnMostrarSenha.onclick = function(){ var el = document.getElementById("f-portal-senha"); var vis = el.type==="text"; el.type = vis ? "password" : "text"; btnMostrarSenha.textContent = vis ? "mostrar" : "ocultar"; };
   var elNasc = document.getElementById("f-nasc");
@@ -1318,7 +1319,49 @@ function sugerirDataEnvio(vencISO){
 }
 /* Valor esperado do boleto = valor do contrato mantido no cadastro do cliente (é o campo
    que a equipe já atualiza quando entra/sai beneficiário — não criamos um livro-razão novo). */
-function valorEsperadoCliente(c){ return c.valor_contrato_total || 0; }
+/* ================= IOF DAS SEGURADORAS (2,38%) =================
+   Omint, SulAmérica, Bradesco, Porto e Seguros Unimed cobram IOF sobre o prêmio.
+   Regra da casa: o valor guardado no negócio (valor_estimado) e no cliente
+   (valor_contrato_total) é o PRÊMIO SEM IOF — é a base da comissão, da meta e dos
+   relatórios. O total com IOF é calculado na hora (boleto e conferência). */
+var IOF_ALIQUOTA = 0.0238;
+var IOF_RE = /omint|sul ?am[eé]rica|bradesco|porto|seguros unimed/i;
+function cobraIOF(txt){ return IOF_RE.test(String(txt||"")); }
+function clienteCobraIOF(c){ return !!c && cobraIOF((c.plano_nome||"")+" "+(c.categoria_contratada||"")); }
+function comIOF(v){ return Math.round((v||0)*(1+IOF_ALIQUOTA)*100)/100; }
+function semIOF(total){ return Math.round((total||0)/(1+IOF_ALIQUOTA)*100)/100; }
+function iofBoxHtml(pref){ return '<div class="helpbox" id="'+pref+'-iof-box" style="display:none;margin:-4px 0 12px;"></div>'; }
+function wireIofBox(valorId, pref, getTexto){
+  var box = document.getElementById(pref+"-iof-box"), valEl = document.getElementById(valorId);
+  if(!box || !valEl) return;
+  function atualizar(){
+    if(!cobraIOF(getTexto())){ box.style.display = "none"; return; }
+    box.style.display = "";
+    if(!document.getElementById(pref+"-iof-total")){
+      box.innerHTML = '<div style="font-weight:600;margin-bottom:4px;">Seguradora com IOF de 2,38%</div>'+
+        '<div style="font-size:13px;">O valor acima é o <b>prêmio sem IOF</b> — base da comissão, da meta e dos relatórios. Total do boleto (com IOF): <b id="'+pref+'-iof-calc">—</b></div>'+
+        '<div class="rowflex" style="margin-top:8px;gap:8px;align-items:center;font-size:13px;flex-wrap:wrap;">Só tem o total com IOF? '+
+        '<input type="text" inputmode="decimal" id="'+pref+'-iof-total" placeholder="total com IOF" style="max-width:160px;"> '+
+        '<button type="button" class="btn btn-ghost" id="'+pref+'-iof-usar">calcular sem IOF</button></div>';
+      document.getElementById(pref+"-iof-usar").onclick = function(){
+        var tot = parseMoneyBR(document.getElementById(pref+"-iof-total").value);
+        if(!tot) return;
+        valEl.value = moneyDisplay(semIOF(tot));
+        atualizar();
+      };
+    }
+    var base = parseMoneyBR(valEl.value) || 0;
+    document.getElementById(pref+"-iof-calc").textContent = base ? fmtMoney(comIOF(base)) : "—";
+  }
+  valEl.addEventListener("input", atualizar);
+  valEl.addEventListener("blur", atualizar);
+  ["l-operadora","l-operadora-outros","l-categoria-plano","f-plano","f-categoria"].forEach(function(id){
+    var el = document.getElementById(id);
+    if(el){ el.addEventListener("change", atualizar); el.addEventListener("input", atualizar); }
+  });
+  atualizar();
+}
+function valorEsperadoCliente(c){ var v = c.valor_contrato_total || 0; return clienteCobraIOF(c) ? comIOF(v) : v; }
 /* Teve alguma tarefa de Inclusão/Exclusão de beneficiário vencendo neste mês pra este cliente? */
 function clienteTeveAlteracaoNoMes(clienteId, mk){
   return state.tarefas.some(function(t){
@@ -3599,7 +3642,7 @@ function leadFormHtml(l){
   '<div class="field row2"><div class="field"><label>Telefone / WhatsApp</label><input id="l-telefone" type="tel" inputmode="tel" value="'+escapeHtml(l.telefone||"")+'" placeholder="(11) 99999-9999"></div><div class="field"><label>E-mail</label><input id="l-email" type="email" value="'+escapeHtml(l.email||"")+'" placeholder="nome@empresa.com.br"></div></div>'+
   idadesFieldHtml(l.idades)+
   '<div class="field row2"><div class="field"><label>Produto</label><select id="l-produto">'+PRODUTOS.map(function(p){return '<option'+(l.produto===p?' selected':'')+'>'+p+'</option>';}).join("")+'</select></div><div class="field"><label>Vendedor(a)</label><select id="l-vendedor">'+VENDEDORES.map(function(v){return '<option'+(l.vendedor===v?' selected':'')+'>'+v+'</option>';}).join("")+'</select></div></div>'+
-  '<div class="field row2">'+moneyFieldHtml("l-valor", l.valor_estimado, "Valor do negócio (R$)")+'<div class="field"><label>Origem</label><input id="l-origem" value="'+escapeHtml(l.origem||"")+'"></div></div>'+
+  '<div class="field row2">'+moneyFieldHtml("l-valor", l.valor_estimado, "Valor do negócio (R$)")+'<div class="field"><label>Origem</label><input id="l-origem" value="'+escapeHtml(l.origem||"")+'"></div></div>'+iofBoxHtml("l")+
   '<div class="field row2"><div class="field"><label>Quantidade de vidas</label><input type="number" step="1" min="0" id="l-vidas" value="'+(l.quantidade_vidas||"")+'" placeholder="ex: 4"><span class="muted" id="l-vidas-hint" style="font-size:12px;"></span></div>'+
     '<div class="field"><label>Operadora / plano</label><select id="l-operadora">'+
       '<option value="">—</option>'+
@@ -3613,6 +3656,7 @@ function leadFormHtml(l){
   '<div class="field"><label>Observações</label><textarea id="l-obs">'+escapeHtml(l.observacoes||"")+'</textarea></div>';
 }
 function wireLeadFormExtra(){
+wireIofBox("l-valor", "l", function(){ var v = function(id){ var e = document.getElementById(id); return e ? e.value : ""; }; return v("l-operadora")+" "+v("l-operadora-outros")+" "+v("l-categoria-plano"); });
   wireIdadesField();
   wireCadastroRapido();
   var sel = document.getElementById("l-operadora");
