@@ -2725,6 +2725,107 @@ function operadoraTag(l){
   if(l.quantidade_vidas) partes.push(l.quantidade_vidas+" vida"+(l.quantidade_vidas==1?"":"s"));
   return '<span class="tag">'+partes.join(" · ")+'</span>';
 }
+/* ================= CELEBRAÇÃO DE VENDA =================
+   Toda vez que um negócio vira "Ganho" (arrastando no Kanban, pelo seletor de etapa ou
+   salvando o formulário), sobe na tela por 10 segundos um cartão de comemoração com
+   confete e balões nas cores da marca. Fecha sozinho, com um clique ou com Esc.
+   Não mostra nome do cliente nem valor, para poder ser fotografado e postado.
+   Prévia: abrir o sistema com ?celebrar=1 no endereço. */
+var CEL_CORES = ["#A9BDD5","#ACA595","#EBEBEB","#E8C77A","#FFFFFF","#5B8DB8"];
+var CEL_CSS =
+'#cel-root{position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;background:radial-gradient(circle at 50% 40%,rgba(12,42,68,.80),rgba(6,20,34,.94));animation:celIn .35s ease-out;cursor:pointer;overflow:hidden}'+
+'#cel-root.cel-saindo{animation:celOut .4s ease-in forwards}'+
+'.cel-confete{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2}'+
+'.cel-card{position:relative;z-index:1;text-align:center;color:#fff;padding:44px 56px 30px;border-radius:28px;background:linear-gradient(160deg,#0C2A44 0%,#143f63 100%);border:1px solid rgba(169,189,213,.35);box-shadow:0 30px 80px rgba(0,0,0,.45),0 0 0 8px rgba(169,189,213,.08);width:min(560px,92vw);box-sizing:border-box;animation:celPop .7s cubic-bezier(.2,1.4,.4,1) both;font-family:Manrope,system-ui,sans-serif}'+
+'.cel-marca{font-weight:800;letter-spacing:.3em;font-size:12px;color:#A9BDD5;margin-bottom:20px}'+
+'.cel-marca span{color:#ACA595}'+
+'.cel-pill{display:inline-block;padding:7px 18px;border-radius:999px;background:#A9BDD5;color:#0C2A44;font-weight:800;font-size:13px;letter-spacing:.16em}'+
+'.cel-titulo{font-family:"Instrument Serif",Georgia,serif;font-weight:400;font-size:clamp(46px,7vw,74px);line-height:1;margin:20px 0 12px;color:#fff}'+
+'.cel-detalhe{color:#ACA595;font-size:15px;margin-bottom:24px;letter-spacing:.02em}'+
+'.cel-parabens{font-size:25px;font-weight:700}'+
+'.cel-time{font-size:17px;color:#A9BDD5;margin-top:6px}'+
+'.cel-rodape{margin-top:26px;font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:rgba(235,235,235,.62)}'+
+'.cel-barra{margin-top:16px;height:3px;border-radius:3px;background:rgba(255,255,255,.12);overflow:hidden}'+
+'.cel-barra span{display:block;height:100%;background:#A9BDD5;transform-origin:left;animation:celBarra 10s linear forwards}'+
+'.cel-balao{position:absolute;bottom:-170px;z-index:0;width:calc(70px * var(--s));height:calc(88px * var(--s));border-radius:50% 50% 48% 48%/55% 55% 45% 45%;background:radial-gradient(circle at 32% 28%,rgba(255,255,255,.6),transparent 30%),var(--c);animation:celSobe 8s ease-in var(--d) forwards;opacity:.95}'+
+'.cel-balao::after{content:"";position:absolute;left:50%;top:100%;width:1px;height:80px;background:rgba(255,255,255,.35)}'+
+'@keyframes celIn{from{opacity:0}to{opacity:1}}'+
+'@keyframes celOut{to{opacity:0}}'+
+'@keyframes celPop{0%{transform:scale(.6) translateY(40px);opacity:0}100%{transform:none;opacity:1}}'+
+'@keyframes celBarra{from{transform:scaleX(1)}to{transform:scaleX(0)}}'+
+'@keyframes celSobe{0%{transform:translateY(0) rotate(-5deg)}50%{transform:translateY(-62vh) rotate(5deg)}100%{transform:translateY(-135vh) rotate(-3deg)}}'+
+'@media (prefers-reduced-motion: reduce){.cel-card,.cel-barra span{animation:none}}';
+function celConfete(cv, dur){
+  var ctx = cv.getContext("2d"), dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+  cv.width = W*dpr; cv.height = H*dpr; ctx.setTransform(dpr,0,0,dpr,0,0);
+  var ps = [];
+  function cor(){ return CEL_CORES[(Math.random()*CEL_CORES.length)|0]; }
+  function estouro(n, x){ for(var i=0;i<n;i++) ps.push({x:x, y:H*0.55, vx:(Math.random()-.5)*16, vy:-Math.random()*15-5, r:Math.random()*6, vr:(Math.random()-.5)*.35, w:6+Math.random()*6, h:9+Math.random()*10, c:cor()}); }
+  function chuva(n){ for(var i=0;i<n;i++) ps.push({x:Math.random()*W, y:-20, vx:(Math.random()-.5)*2, vy:2+Math.random()*2, r:Math.random()*6, vr:(Math.random()-.5)*.25, w:6+Math.random()*5, h:8+Math.random()*8, c:cor()}); }
+  estouro(110, W*0.2); estouro(110, W*0.8);
+  var t0 = performance.now(), ult = t0;
+  function passo(agora){
+    if(!cv.isConnected) return;
+    var t = agora - t0;
+    if(t < dur-2500 && agora-ult > 320){ chuva(12); ult = agora; }
+    ctx.clearRect(0,0,W,H);
+    for(var i=ps.length-1;i>=0;i--){
+      var p = ps[i];
+      p.vy = Math.min(p.vy+0.28, 6); p.vx *= 0.985; p.x += p.vx; p.y += p.vy; p.r += p.vr;
+      if(p.y > H+30){ ps.splice(i,1); continue; }
+      ctx.save(); ctx.translate(p.x,p.y); ctx.rotate(p.r); ctx.fillStyle = p.c;
+      ctx.fillRect(-p.w/2, -p.h/2, p.w, Math.max(2, p.h*Math.abs(Math.cos(p.r*1.7))));
+      ctx.restore();
+    }
+    if(t < dur) requestAnimationFrame(passo); else ctx.clearRect(0,0,W,H);
+  }
+  requestAnimationFrame(passo);
+}
+function celebrarVenda(leadOuId){
+  try{
+    var l = (typeof leadOuId==="object" && leadOuId) ? leadOuId : (state.leads.filter(function(x){ return x.id===leadOuId; })[0] || {});
+    var mk = todayMonthKey();
+    var nVendas = vendasQtdDoMes(mk);
+    var meta = metaValorDoMes(mk), vendido = vendasValorDoMes(mk);
+    var nome = currentUserName();
+    var mesNome = ["janeiro","fevereiro","março","abril","maio","junho","julho","agosto","setembro","outubro","novembro","dezembro"][parseInt(mk.split("-")[1],10)-1];
+    var detalhes = [l.operadora, l.categoria_plano, l.quantidade_vidas ? l.quantidade_vidas+" vida"+(l.quantidade_vidas==1?"":"s") : ""].filter(Boolean).join(" · ");
+    var reduz = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if(!document.getElementById("cel-css")){ var st = document.createElement("style"); st.id = "cel-css"; st.textContent = CEL_CSS; document.head.appendChild(st); }
+    var antigo = document.getElementById("cel-root"); if(antigo) antigo.remove();
+    var baloes = "";
+    if(!reduz){ for(var i=0;i<9;i++){ baloes += '<span class="cel-balao" style="left:'+(4+i*11)+'%;--d:'+((i*7)%4)*0.45+'s;--c:'+CEL_CORES[i%CEL_CORES.length]+';--s:'+(0.75+((i*37)%6)/10)+'"></span>'; } }
+    var rodape = [nVendas>0 ? nVendas+"ª venda de "+mesNome : "", meta>0 ? Math.round(vendido/meta*100)+"% da meta do mês" : ""].filter(Boolean).join(" · ");
+    var root = document.createElement("div");
+    root.id = "cel-root"; root.setAttribute("role","dialog"); root.setAttribute("aria-label","Venda ganha — parabéns");
+    root.innerHTML = baloes + '<canvas class="cel-confete"></canvas>'+
+      '<div class="cel-card">'+
+        '<div class="cel-marca">ONE PLUS<span>.</span></div>'+
+        '<div class="cel-pill">✓ GANHO</div>'+
+        '<h2 class="cel-titulo">Mais um contrato!</h2>'+
+        (detalhes ? '<div class="cel-detalhe">'+escapeHtml(detalhes)+'</div>' : '<div style="height:12px"></div>')+
+        '<div class="cel-parabens">Parabéns'+(nome ? ', '+escapeHtml(nome) : '')+'! 🎉</div>'+
+        '<div class="cel-time">Parabéns, time One Plus 💙</div>'+
+        (rodape ? '<div class="cel-rodape">'+rodape+'</div>' : '')+
+        '<div class="cel-barra"><span></span></div>'+
+      '</div>';
+    document.body.appendChild(root);
+    var esc = function(e){ if(e.key==="Escape") fechar(); };
+    var fechar = function(){
+      if(!root.parentNode || root.classList.contains("cel-saindo")) return;
+      root.classList.add("cel-saindo");
+      document.removeEventListener("keydown", esc);
+      setTimeout(function(){ if(root.parentNode) root.remove(); }, 400);
+    };
+    root.addEventListener("click", fechar);
+    document.addEventListener("keydown", esc);
+    setTimeout(fechar, 10000);
+    if(!reduz) celConfete(root.querySelector(".cel-confete"), 10000);
+  } catch(e){ console.error("celebração", e); }
+}
+if(/[?&]celebrar=/.test(location.search)){
+  setTimeout(function(){ celebrarVenda({operadora:"Amil", categoria_plano:"Black", quantidade_vidas:12}); }, 3500);
+}
 async function setLeadEtapa(leadId, novaEtapa, motivoPerda){
   var lead = state.leads.filter(function(l){ return l.id===leadId; })[0];
   var patch = {etapa: novaEtapa, etapa_atualizada_em: new Date().toISOString()};
@@ -2733,7 +2834,8 @@ async function setLeadEtapa(leadId, novaEtapa, motivoPerda){
   var etapaAntes = lead ? lead.etapa : null;
   var ok = await dbUpdate("leads", leadId, patch);
   if(ok && etapaAntes!==novaEtapa) await registrarEventoLead(leadId, "etapa", null, {de: etapaAntes, para: novaEtapa, motivo: novaEtapa==="Perdido" ? (motivoPerda||null) : null});
-  if(ok && novaEtapa==="Ganho"){ await ensureImplantacao(leadId); }
+  if(ok && novaEtapa==="Ganho" && etapaAntes!=="Ganho") celebrarVenda(leadId);
+if(ok && novaEtapa==="Ganho"){ await ensureImplantacao(leadId); }
   return ok;
 }
 /* Ponto único usado pelo drag-and-drop, pelo select de etapa e pelo stepper do painel de
@@ -3566,7 +3668,8 @@ function openLeadModal(existing, onSaved, seed){
       if((existing.quantidade_vidas||0)!==(data.quantidade_vidas||0)) mud.push("vidas "+(existing.quantidade_vidas||0)+" → "+(data.quantidade_vidas||0));
       if(mud.length) await registrarEventoLead(leadId, "dados", "Proposta alterada", {detalhe: mud.join(" · ")});
     }
-    if(leadId && novaEtapa==="Ganho"){ await ensureImplantacao(leadId); }
+    if(leadId && novaEtapa==="Ganho" && !(existing && existing.etapa==="Ganho")) celebrarVenda(leadId);
+if(leadId && novaEtapa==="Ganho"){ await ensureImplantacao(leadId); }
     closeFn();
     if(onSaved) onSaved(leadId);
     if(novaEtapa==="Perdido" && (!existing || existing.etapa!=="Perdido")){
