@@ -496,19 +496,24 @@ function minhasTarefasPendentes(){
 var notifOpen = false;
 function renderNotifBell(){
   var pend = minhasTarefasPendentes();
+  var bolPend = boletosAlertaParaMim();
+  var total = pend.length + bolPend.length;
   var badge = document.getElementById("notif-badge");
   var btn = document.getElementById("btn-notif");
   if(!btn) return;
-  if(pend.length){ badge.textContent = pend.length; badge.style.display = "inline-flex"; }
+  if(total){ badge.textContent = total; badge.style.display = "inline-flex"; }
   else { badge.style.display = "none"; }
   var panel = document.getElementById("notif-panel");
   if(notifOpen){
     panel.style.display = "block";
-    panel.innerHTML = pend.length===0 ? '<div class="empty" style="padding:14px;">Nenhuma tarefa pendente para você. 🎉</div>' :
-      pend.map(function(t){
-        var quando = t.vencimento_em ? fmtDateTime(t.vencimento_em) : fmtDateISO(t.data_vencimento);
-        return '<div class="notif-item"><div class="notif-item-title">'+escapeHtml(t.titulo)+'</div><div class="notif-item-meta">'+quando+'</div><button class="linklike" data-concluir-notif="'+t.id+'">concluir</button></div>';
-      }).join("");
+    var htmlBol = bolPend.length ? '<div class="notif-item" style="border-left:3px solid #c0392b;"><div class="notif-item-title">📄 '+bolPend.length+' boleto(s) para enviar agora</div><div class="notif-item-meta">'+
+      bolPend.slice(0,5).map(function(x){ return escapeHtml(clienteLabel(x.c))+' — vence '+fmtDateISO(x.venc); }).join("<br>")+(bolPend.length>5 ? '<br>…e mais '+(bolPend.length-5) : '')+
+      '</div><button class="linklike" data-ir-boletos="1">abrir boletos</button></div>' : '';
+    var htmlTar = pend.map(function(t){
+      var quando = t.vencimento_em ? fmtDateTime(t.vencimento_em) : fmtDateISO(t.data_vencimento);
+      return '<div class="notif-item"><div class="notif-item-title">'+escapeHtml(t.titulo)+'</div><div class="notif-item-meta">'+quando+'</div><button class="linklike" data-concluir-notif="'+t.id+'">concluir</button></div>';
+    }).join("");
+    panel.innerHTML = total===0 ? '<div class="empty" style="padding:14px;">Nada pendente para você. 🎉</div>' : htmlBol + htmlTar;
   } else {
     panel.style.display = "none";
   }
@@ -715,7 +720,7 @@ function viewPainel(){
   var months=[]; for(var i=-1;i<6;i++){ months.push(monthKeyAdd(mesAtual,i)); }
 
   return '<div class="topbar"><div><h1>Painel</h1><div class="desc">Visão geral — '+monthLabel(mesAtual)+'</div></div></div>'+
-  '<div class="tiles">'+
+  painelBoletosAlertaHtml()+'<div class="tiles">'+
     tile("Clientes ativos", ativos.length, (state.clientes.length-ativos.length)+" cancelado(s)")+
     tile("Faturamento líquido — "+monthLabel(mesAtual), fmtMoney(fatMes), meta? ("Meta: "+fmtMoney(meta)+" · "+fmtPct(meta?fatMes/meta:0)+" atingido") : "Defina uma meta em Parâmetros")+
     tile("Tarefas em aberto (vencidas/hoje)", tarefasPendHoje.length, "")+
@@ -1355,33 +1360,146 @@ function arquivoFieldHtml(prefix, path){
     (path? '<button type="button" class="linklike" data-baixar-anexo="'+escapeHtml(path)+'">baixar atual</button>' : '<span class="muted" style="font-size:12px;">nenhum arquivo ainda</span>')+
   '</div>';
 }
-function viewBoletos(){
-  var mk = todayMonthKey();
-  var hoje = todayISO();
-  var clientesBoleto = state.clientes.filter(function(c){ return c.boleto_ativo && c.status!=="Cancelado"; })
-    .sort(function(a,b){ return (a.boleto_dia_vencimento||99)-(b.boleto_dia_vencimento||99); });
-  var header = '<div class="topbar"><div><h1>Boletos</h1><div class="desc">Envio mensal recorrente de boleto — '+monthLabel(mk)+' · clique numa linha pra conferir, anexar e marcar como enviado</div></div></div>';
-  if(clientesBoleto.length===0) return header + '<div class="card"><div class="card-body"><div class="empty">Nenhum cliente com envio de boleto ativo — marque "Enviamos boleto mensalmente" no cadastro do cliente (aba Clientes).</div></div></div>';
-  var enviados = clientesBoleto.filter(function(c){ var b=boletoDoMes(c.id,mk); return b && b.enviado; }).length;
-  return header + '<div class="card"><div class="card-head"><h2>'+monthLabel(mk)+'</h2><div class="meta">'+enviados+' de '+clientesBoleto.length+' enviados</div></div>'+
-    '<div class="tablewrap"><table class="grid"><thead><tr><th>Cliente</th><th>Vencimento</th><th>Envio planejado</th><th>Status</th><th>Anexos</th><th></th></tr></thead><tbody>'+
-    clientesBoleto.map(function(c){
-      var venc = vencimentoDoMes(mk, c.boleto_dia_vencimento);
+/* ================= BOLETOS — janela de envio (regra D-10, cruzando meses) =================
+   Antes a tela só mostrava o mês corrente: boleto que vence no começo do mês seguinte
+   (com envio no fim deste mês) ficava invisível até ser tarde. Agora a lista é montada
+   pela DATA DE ENVIO, olhando mês passado, atual e os dois próximos. */
+var BOLETO_MESES_EXT = ["janeiro","fevereiro","março","abril","maio","junho","julho","agosto","setembro","outubro","novembro","dezembro"];
+function boletosJanela(){
+  var hoje = todayISO(), mk0 = todayMonthKey(), limite = addDaysISO(hoje, 45), recente = addDaysISO(hoje, -3);
+  var out = [];
+  state.clientes.forEach(function(c){
+    if(!c.boleto_ativo || c.status==="Cancelado") return;
+    [-1,0,1,2].forEach(function(off){
+      var mk = monthKeyAdd(mk0, off);
       var b = boletoDoMes(c.id, mk);
+      var venc = (b && b.data_vencimento) || vencimentoDoMes(mk, c.boleto_dia_vencimento);
+      if(!venc || venc>limite) return;
       var enviado = !!(b && b.enviado);
-      var envioPlanejado = (b && b.data_envio_planejada) || sugerirDataEnvio(venc);
-      var atrasado = !enviado && envioPlanejado && envioPlanejado<hoje;
-      var alerta = clienteTeveAlteracaoNoMes(c.id, mk);
-      return '<tr class="rowlink" data-abrir-boleto-linha="'+c.id+'" style="cursor:pointer;">'+
-        '<td>'+escapeHtml(clienteLabel(c))+(alerta? ' <span class="tag">alteração no mês</span>' : '')+'</td>'+
-        '<td>'+(venc? fmtDateISO(venc) : '<span class="muted">defina o dia no cadastro</span>')+'</td>'+
-        '<td>'+(envioPlanejado? (atrasado? '<span class="pill pill-bad">'+fmtDateISO(envioPlanejado)+'</span>' : fmtDateISO(envioPlanejado)) : '—')+'</td>'+
-        '<td>'+(enviado? '<span class="pill pill-ok">enviado'+(b.enviado_em? ' em '+fmtDateISO(b.enviado_em):'')+'</span>' : '<span class="pill pill-warn">pendente</span>')+(b&&b.conferido? ' <span class="pill pill-ok">conferido</span>' : '')+'</td>'+
-        '<td>'+(b&&b.boleto_arquivo_path?'📎':'—')+' '+(b&&b.demonstrativo_arquivo_path?'📎':'—')+'</td>'+
-        '<td><button class="linklike" data-boleto-historico="'+c.id+'">histórico</button></td>'+
-        '</tr>';
-    }).join("")+
-    '</tbody></table></div></div>';
+      if(venc<hoje && (enviado || venc<recente)) return;
+      var envio = (b && b.data_envio_planejada) || sugerirDataEnvio(venc);
+      var dias = daysBetween(hoje, venc);
+      var status = enviado ? "enviado" : venc<hoje ? "vencido" : envio<hoje ? "atrasado" : envio===hoje ? "hoje" : "proximo";
+      out.push({c:c, mk:mk, b:b, venc:venc, envio:envio, dias:dias, status:status, critico: !enviado && dias<=7});
+    });
+  });
+  return out.sort(function(a,b){ return a.envio<b.envio ? -1 : a.envio>b.envio ? 1 : (a.venc<b.venc ? -1 : 1); });
+}
+function boletosParaEnviarAgora(){
+  return boletosJanela().filter(function(x){ return x.status==="vencido" || x.status==="atrasado" || x.status==="hoje"; });
+}
+/* Sino: a Agatha vê tudo que já devia ter saído; o Henrique só o que está a 7 dias
+   ou menos do vencimento sem envio (escalonamento). */
+function boletosAlertaParaMim(){
+  var nome = currentUserName();
+  if(nome!=="Agatha" && nome!=="Henrique") return [];
+  var l = boletosParaEnviarAgora();
+  return nome==="Agatha" ? l : l.filter(function(x){ return x.critico; });
+}
+function primeiroNome(s){ return String(s||"").trim().split(/\s+/)[0] || ""; }
+function mensagemBoletoWhats(x){
+  var c = x.c, b = x.b || {};
+  var nome = primeiroNome(c.responsavel_financeiro || c.titular_nome);
+  var eu = currentUserName();
+  var quem = eu ? ((eu==="Henrique" ? "o " : "a ")+eu+", da One Plus") : "a equipe da One Plus";
+  var mes = x.venc ? BOLETO_MESES_EXT[parseInt(x.venc.split("-")[1],10)-1] : "";
+  var valor = (b.valor_boleto!=null && b.valor_boleto!=="") ? b.valor_boleto : null;
+  var plano = c.plano_nome ? "do plano "+c.plano_nome : "do seu plano";
+  return "Olá"+(nome ? ", "+nome : "")+"! Tudo bem? 😊\n\n"+
+    "Aqui é "+quem+". Segue o boleto "+plano+(mes ? " de "+mes : "")+(valor ? ", no valor de "+fmtMoney(valor) : "")+(x.venc ? ", com vencimento em "+fmtDateISO(x.venc) : "")+".\n\n"+
+    "Pode me confirmar que recebeu, por favor? Qualquer dúvida, é só me chamar por aqui. 💙";
+}
+function patchEnviado(v){
+  return v ? {enviado:true, enviado_em:new Date().toISOString(), enviado_por:(currentUserName()||currentUser())}
+           : {enviado:false, enviado_em:null, enviado_por:null};
+}
+async function salvarBoletoRapido(cliente, mk, patch){
+  var b = boletoDoMes(cliente.id, mk);
+  if(b) return dbUpdate("boletos_clientes", b.id, patch);
+  var data = Object.assign({cliente_id:cliente.id, mes_referencia:mk, data_vencimento:vencimentoDoMes(mk, cliente.boleto_dia_vencimento)}, patch);
+  return dbInsert("boletos_clientes", data);
+}
+async function marcarBoletosEnviados(lista){
+  var p = patchEnviado(true), erros = 0;
+  for(var i=0;i<lista.length;i++){
+    var x = lista[i], r;
+    if(x.b) r = await sb.from("boletos_clientes").update(p).eq("id", x.b.id);
+    else r = await sb.from("boletos_clientes").insert(Object.assign({cliente_id:x.c.id, mes_referencia:x.mk, data_vencimento:x.venc, criado_por:currentUser()}, p));
+    if(r.error){ erros++; console.error(r.error); }
+  }
+  await reload("boletos_clientes");
+  toast(erros ? ("Erro em "+erros+" boleto(s) — confira.") : (lista.length+" boleto(s) marcados como enviados."));
+}
+function painelBoletosAlertaHtml(){
+  var l = boletosParaEnviarAgora();
+  if(!l.length) return '';
+  var crit = l.filter(function(x){ return x.critico; }).length;
+  return '<div class="helpbox" style="border-left:4px solid #c0392b;display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:16px;">'+
+    '<div>📄 <b>'+l.length+' boleto(s) para enviar agora</b>'+(crit ? ' — '+crit+' vence(m) em até 7 dias' : '')+'.</div>'+
+    '<button class="btn btn-primary" data-ir-boletos="1">Abrir boletos</button></div>';
+}
+document.addEventListener("click", function(e){
+  var el = e.target && e.target.closest && e.target.closest("[data-ir-boletos]");
+  if(!el) return;
+  notifOpen = false;
+  state.tab = "boletos";
+  posvendaSection = "boletos";
+  render();
+});
+function boletoLinhaHtml(x){
+  var c = x.c, b = x.b || {};
+  var temTel = !!linkWhatsApp(c.telefone);
+  var st = x.status==="enviado" ? '<span class="pill pill-ok">enviado'+(b.enviado_em ? ' em '+fmtDateISO(String(b.enviado_em).slice(0,10)) : '')+(b.enviado_por ? ' · '+escapeHtml(b.enviado_por) : '')+'</span>'
+    : x.status==="vencido" ? '<span class="pill pill-bad">venceu sem envio registrado</span>'
+    : x.status==="atrasado" ? '<span class="pill pill-bad">envio atrasado '+Math.abs(daysBetween(todayISO(), x.envio))+' dia(s)</span>'
+    : x.status==="hoje" ? '<span class="pill pill-warn">enviar hoje</span>'
+    : '<span class="pill">envio em '+fmtDateISO(x.envio)+'</span>';
+  var vence = x.dias===0 ? "vence hoje" : x.dias===1 ? "vence amanhã" : x.dias<0 ? "venceu há "+Math.abs(x.dias)+" dia(s)" : "vence em "+x.dias+" dias";
+  var acoes = x.status==="enviado"
+    ? '<button class="linklike" data-boleto-desfazer="'+c.id+'" data-mk="'+x.mk+'">desfazer</button>'
+    : (temTel ? '<button class="btn btn-ghost" data-boleto-whats="'+c.id+'" data-mk="'+x.mk+'">📲 WhatsApp</button> ' : '<span class="muted" style="font-size:12px;">sem telefone</span> ')+
+      '<button class="btn btn-primary" data-boleto-enviado="'+c.id+'" data-mk="'+x.mk+'">✓ enviado</button>';
+  return '<tr class="rowlink" data-abrir-boleto-linha="'+c.id+'" data-mk="'+x.mk+'" style="cursor:pointer;">'+
+    '<td>'+escapeHtml(clienteLabel(c))+(clienteTeveAlteracaoNoMes(c.id, x.mk) ? ' <span class="tag">alteração no mês</span>' : '')+'</td>'+
+    '<td>'+fmtDateISO(x.venc)+'<div class="muted" style="font-size:12px;">'+vence+'</div></td>'+
+    '<td>'+fmtDateISO(x.envio)+'</td>'+
+    '<td>'+st+(b.conferido ? ' <span class="pill pill-ok">conferido</span>' : '')+'</td>'+
+    '<td>'+(b.boleto_arquivo_path ? '📎' : '—')+'</td>'+
+    '<td style="white-space:nowrap;">'+acoes+' <button class="linklike" data-boleto-historico="'+c.id+'">histórico</button></td>'+
+  '</tr>';
+}
+function boletoGrupoHtml(titulo, desc, lista, extra){
+  if(!lista.length) return '';
+  return '<div class="card"><div class="card-head"><h2>'+titulo+'</h2><div class="meta">'+lista.length+' · '+desc+(extra||'')+'</div></div>'+
+    '<div class="tablewrap"><table class="grid"><thead><tr><th>Cliente</th><th>Vencimento</th><th>Envio (D-10)</th><th>Status</th><th>PDF</th><th></th></tr></thead><tbody>'+
+    lista.map(boletoLinhaHtml).join("")+'</tbody></table></div></div>';
+}
+function viewBoletos(){
+  var hoje = todayISO();
+  var ativos = state.clientes.filter(function(c){ return c.boleto_ativo && c.status!=="Cancelado"; });
+  var header = '<div class="topbar"><div><h1>Boletos</h1><div class="desc">Regra da casa: o boleto sai para o cliente 10 dias antes do vencimento. A lista cruza os meses — o que vence no começo do mês que vem já aparece aqui.</div></div></div>';
+  if(ativos.length===0) return header + '<div class="card"><div class="card-body"><div class="empty">Nenhum cliente com envio de boleto ativo — marque "Enviamos boleto mensalmente" no cadastro do cliente (aba Clientes).</div></div></div>';
+  var semDia = ativos.filter(function(c){ return !c.boleto_dia_vencimento; });
+  var j = boletosJanela();
+  var agora = j.filter(function(x){ return x.status==="vencido" || x.status==="atrasado" || x.status==="hoje"; });
+  var fimSemana = addDaysISO(hoje, 7);
+  var semana = j.filter(function(x){ return x.status==="proximo" && x.envio<=fimSemana; });
+  var depois = j.filter(function(x){ return x.status==="proximo" && x.envio>fimSemana; });
+  var enviados = j.filter(function(x){ return x.status==="enviado"; });
+  var crit = agora.filter(function(x){ return x.critico; }).length;
+  var resumo = '<div class="tiles">'+
+    tile("Enviar agora", agora.length, crit ? (crit+" vence(m) em até 7 dias") : "nada urgente")+
+    tile("Próximos 7 dias", semana.length, "")+
+    tile("Já enviados", enviados.length, "vencimentos daqui pra frente")+
+    tile("Clientes com boleto", ativos.length, semDia.length ? (semDia.length+" sem dia de vencimento") : "")+
+    '</div>';
+  var bulk = agora.length>1 ? ' · <button class="linklike" data-boleto-enviar-todos="1">marcar todos como enviados</button>' : '';
+  var aviso = semDia.length ? '<div class="helpbox">⚠️ '+semDia.length+' cliente(s) com boleto ativo sem dia de vencimento no cadastro — ficam fora dos alertas: '+semDia.map(function(c){ return escapeHtml(clienteLabel(c)); }).join(", ")+'.</div>' : '';
+  return header + resumo + aviso +
+    (agora.length ? boletoGrupoHtml("🔴 Enviar agora", "a data de envio já chegou", agora, bulk) : '<div class="card"><div class="card-body"><div class="empty">Nenhum boleto atrasado. 🎉</div></div></div>')+
+    boletoGrupoHtml("🟡 Próximos 7 dias", "já dá para preparar", semana)+
+    boletoGrupoHtml("Mais adiante", "até 45 dias", depois)+
+    boletoGrupoHtml("✅ Enviados", "vencimentos daqui pra frente", enviados);
 }
 function openBoletoHistoricoModal(cliente){
   var rows = state.boletos_clientes.filter(function(b){ return b.cliente_id===cliente.id; })
@@ -1428,7 +1546,7 @@ function openBoletoModal(cliente, mk){
       '<div class="field"><label>Demonstrativo analítico (PDF)</label>'+arquivoFieldHtml("bm-demonstrativo", b.demonstrativo_arquivo_path)+'</div>'+
     '</fieldset>'+
     '<label class="rowflex" style="font-weight:400;"><input type="checkbox" id="bm-conferido" '+(b.conferido?"checked":"")+'> Conferi o valor e está tudo certo</label>'+
-    '<label class="rowflex" style="font-weight:400;margin-top:6px;"><input type="checkbox" id="bm-enviado" '+(b.enviado?"checked":"")+'> Já enviei este boleto pro cliente no WhatsApp</label>';
+    '<label class="rowflex" style="font-weight:400;margin-top:6px;"><input type="checkbox" id="bm-enviado" '+(b.enviado?"checked":"")+'> Já enviei este boleto pro cliente no WhatsApp</label>'+(linkWhatsApp(cliente.telefone)? '<div style="margin-top:12px;"><button type="button" class="btn btn-ghost" id="bm-whats">📲 Abrir WhatsApp com a mensagem pronta</button></div>' : '');
 
   openModal("Boleto — "+monthLabel(mk)+" · "+clienteLabel(cliente), body, function(closeFn){ closeFn(); }, "Fechar");
 
@@ -1447,8 +1565,10 @@ function openBoletoModal(cliente, mk){
   if(envioEl) envioEl.addEventListener("change", function(){ salvarCampoBoleto(cliente, mk, {data_envio_planejada: envioEl.value||null}); });
   var conferidoEl = document.getElementById("bm-conferido");
   if(conferidoEl) conferidoEl.addEventListener("change", function(){ salvarCampoBoleto(cliente, mk, {conferido: conferidoEl.checked}); });
-  var enviadoEl = document.getElementById("bm-enviado");
-  if(enviadoEl) enviadoEl.addEventListener("change", function(){ salvarCampoBoleto(cliente, mk, {enviado: enviadoEl.checked, enviado_em: enviadoEl.checked? new Date().toISOString() : null}); });
+  var whatsEl = document.getElementById("bm-whats");
+if(whatsEl) whatsEl.onclick = function(){ var bb = boletoDoMes(cliente.id, mk); window.open(linkWhatsApp(cliente.telefone)+"?text="+encodeURIComponent(mensagemBoletoWhats({c:cliente, mk:mk, b:bb, venc:venc})), "_blank"); };
+var enviadoEl = document.getElementById("bm-enviado");
+  if(enviadoEl) enviadoEl.addEventListener("change", function(){ salvarCampoBoleto(cliente, mk, patchEnviado(enviadoEl.checked)); });
   var boletoFileEl = document.getElementById("bm-boleto-file");
   if(boletoFileEl) boletoFileEl.addEventListener("change", function(){ if(boletoFileEl.files[0]) uploadBoletoAnexo(cliente, mk, "boleto", boletoFileEl.files[0]); });
   var demoFileEl = document.getElementById("bm-demonstrativo-file");
@@ -6341,8 +6461,42 @@ function wireActions(){
     tr.addEventListener("click", function(e){
       if(e.target.closest("button")) return;
       var c = state.clientes.filter(function(x){return x.id===tr.getAttribute("data-abrir-boleto-linha");})[0];
-      if(c) openBoletoModal(c, todayMonthKey());
+      if(c) openBoletoModal(c, tr.getAttribute("data-mk")||todayMonthKey());
     });
+  });
+  function boletoDoClick(el){
+    var id = el.getAttribute("data-boleto-whats") || el.getAttribute("data-boleto-enviado") || el.getAttribute("data-boleto-desfazer");
+    var c = state.clientes.filter(function(x){ return x.id===id; })[0];
+    if(!c) return null;
+    var mk = el.getAttribute("data-mk");
+    return boletosJanela().filter(function(x){ return x.c.id===c.id && x.mk===mk; })[0] ||
+      {c:c, mk:mk, b:boletoDoMes(c.id, mk), venc:vencimentoDoMes(mk, c.boleto_dia_vencimento)};
+  }
+  Array.prototype.forEach.call(document.querySelectorAll("[data-boleto-whats]"), function(btn){
+    btn.onclick = function(e){
+      e.stopPropagation();
+      var x = boletoDoClick(btn); if(!x) return;
+      var link = linkWhatsApp(x.c.telefone);
+      if(!link){ toast("Cliente sem telefone no cadastro."); return; }
+      window.open(link+"?text="+encodeURIComponent(mensagemBoletoWhats(x)), "_blank");
+      toast("Anexe o PDF no WhatsApp e, depois de enviar, clique em ✓ enviado.");
+    };
+  });
+  Array.prototype.forEach.call(document.querySelectorAll("[data-boleto-enviado]"), function(btn){
+    btn.onclick = function(e){ e.stopPropagation(); var x = boletoDoClick(btn); if(x) salvarBoletoRapido(x.c, x.mk, patchEnviado(true)); };
+  });
+  Array.prototype.forEach.call(document.querySelectorAll("[data-boleto-desfazer]"), function(btn){
+    btn.onclick = function(e){ e.stopPropagation(); var x = boletoDoClick(btn); if(x) salvarBoletoRapido(x.c, x.mk, patchEnviado(false)); };
+  });
+  Array.prototype.forEach.call(document.querySelectorAll("[data-boleto-enviar-todos]"), function(btn){
+    btn.onclick = function(e){
+      e.stopPropagation();
+      var lista = boletosParaEnviarAgora();
+      openModal("Marcar "+lista.length+" boletos como enviados",
+        '<p>Confirme só se você <b>já enviou</b> estes boletos aos clientes:</p><ul>'+
+        lista.map(function(x){ return '<li>'+escapeHtml(clienteLabel(x.c))+' — vence '+fmtDateISO(x.venc)+'</li>'; }).join("")+'</ul>',
+        async function(closeFn){ closeFn(); await marcarBoletosEnviados(lista); }, "Sim, já enviei todos");
+    };
   });
   Array.prototype.forEach.call(document.querySelectorAll("[data-abrir-financeiro-cliente]"), function(btn){
     btn.onclick = function(){
