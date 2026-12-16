@@ -5710,8 +5710,9 @@ function viewImplantacao(){
         var imp = implantacaoDoLead(l.id) || {};
         var cli = clienteDoLead(l.id);
         return '<div class="kanban-card" draggable="true" data-drag-impl-lead="'+l.id+'" data-open-impl="'+l.id+'">'+
-          '<div class="k-title">'+escapeHtml(l.nome||l.empresa||"—")+'</div>'+
-          '<div class="muted">'+fmtMoney(l.valor_estimado)+' · '+escapeHtml(imp.responsavel||"—")+'</div>'+
+          '<div class="k-title">'+escapeHtml(l.empresa||l.nome||"—")+'</div>'+
+(l.empresa && l.nome ? '<div style="font-size:12.5px;margin-top:2px;">👤 '+escapeHtml(l.nome)+'</div>' : '')+
+          '<div class="muted" style="margin-top:2px;">'+fmtMoney(l.valor_estimado)+' · implantação: '+escapeHtml(imp.responsavel||"—")+'</div>'+
           (operadoraTag(l)? '<div style="margin-top:4px;">'+operadoraTag(l)+'</div>' : '')+
           (l.vigencia_inicio || historicoPlanoDe(l.id).length? '<div class="muted" style="margin-top:4px;font-size:12px;">'+(l.vigencia_inicio? 'vigência '+fmtDateISO(l.vigencia_inicio) : '')+(historicoPlanoDe(l.id).length? (l.vigencia_inicio?' · ':'')+'<span class="tag">plano trocado</span>' : '')+'</div>' : '')+
           (idx>=ESTAGIO_ONBOARD? '<div style="margin-top:4px;">'+(cli? '<span class="pill pill-ok">cadastro ok</span>' : '<span class="pill pill-warn">falta cadastro</span>')+'</div>' : '')+
