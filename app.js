@@ -12,7 +12,7 @@ if(!cfg.SUPABASE_URL || cfg.SUPABASE_URL.indexOf("COLE_AQUI") === 0){
 var sb = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY);
 
 var TEAM = ["Henrique","Alana","Agatha","Kelly"];
-var VENDEDORES = ["Henrique","Alana"];
+var VENDEDORES = ["Henrique","Kelly","Alana"];
 var PRODUTOS = ["Saúde","Vida","Consórcio"];
 var ETAPAS = ["Qualificação","Primeiro Contato","Proposta Enviada","Negociação","Ganho","Perdido"];
 var LIMITE_DIAS_PARADO = 14; // acima disso o cartão ganha o selo de "negócio parado"
@@ -47,7 +47,7 @@ var CONTENT_TEMPLATES = {
 var state = {
   session: null,
   tab: "painel",
-    clientes: [], dependentes: [], tarefas: [], reembolsos: [], agendamentos: [], leads: [], interacoes: [], metas_mensais: [], implantacoes: [], equipe: [], tabelas_precos_cliente: [], historico_reajustes: [], boletos_clientes: [], carencia_modelos: [], lead_notas: [], comissoes_recebidas: [], lead_anexos: [], lead_eventos: [], operadoras_central: [], consorcio_leads: [], consorcio_tarefas: [], consorcio_notas: [], perfil: null, acessoNome: null,
+    clientes: [], dependentes: [], tarefas: [], reembolsos: [], agendamentos: [], leads: [], interacoes: [], metas_mensais: [], implantacoes: [], equipe: [], tabelas_precos_cliente: [], historico_reajustes: [], boletos_clientes: [], carencia_modelos: [], lead_notas: [], comissoes_recebidas: [], lead_anexos: [], lead_eventos: [], operadoras_central: [], consorcio_leads: [], consorcio_tarefas: [], consorcio_notas: [], lancamentos_financeiros: [], saldos_caixa: [], plano_tarefas: [], plano_caminhos: [], prospeccao_diaria: [], organograma: [], perfil: null, acessoNome: null,
   params: {taxa_imposto:0.085, percentual_vitalicio:0.02, parcelas_cheias:3, meta_mensal_padrao:0, meta_vendas_mensal:0},
   loading: true
 };
@@ -424,6 +424,20 @@ async function loadAll(){
     state.comissoes_recebidas = results[16].data || [];
     var anx = await sb.from("lead_anexos").select("*").order("criado_em",{ascending:false});
     state.lead_anexos = anx.error ? [] : (anx.data || []);
+    var finL = await sb.from("lancamentos_financeiros").select("*").order("data");
+    state.lancamentos_financeiros = finL.error ? null : (finL.data || []);
+    var finS = await sb.from("saldos_caixa").select("*").order("data",{ascending:false});
+    state.saldos_caixa = finS.error ? [] : (finS.data || []);
+    var evo = await Promise.all([
+      sb.from("plano_tarefas").select("*").order("ordem"),
+      sb.from("plano_caminhos").select("*").order("ordem"),
+      sb.from("prospeccao_diaria").select("*").order("data",{ascending:false}),
+      sb.from("organograma").select("*").order("ordem")
+    ]);
+    state.plano_tarefas = evo[0].error ? null : (evo[0].data || []);
+    state.plano_caminhos = evo[1].error ? [] : (evo[1].data || []);
+    state.prospeccao_diaria = evo[2].error ? [] : (evo[2].data || []);
+    state.organograma = evo[3].error ? [] : (evo[3].data || []);
     var evs = await sb.from("lead_eventos").select("*").order("criado_em");
     state.lead_eventos = evs.error ? [] : (evs.data || []);
     var opc = await sb.from("operadoras_central").select("*").order("operadora");
@@ -456,7 +470,13 @@ async function reload(table){
         operadoras_central: function(){ return sb.from("operadoras_central").select("*").order("operadora"); },
         consorcio_leads: function(){ return sb.from("consorcio_leads").select("*").order("criado_em",{ascending:false}); },
         consorcio_tarefas: function(){ return sb.from("consorcio_tarefas").select("*").order("vencimento_em"); },
-        consorcio_notas: function(){ return sb.from("consorcio_notas").select("*").order("criado_em",{ascending:false}); }
+        consorcio_notas: function(){ return sb.from("consorcio_notas").select("*").order("criado_em",{ascending:false}); },
+        lancamentos_financeiros: function(){ return sb.from("lancamentos_financeiros").select("*").order("data"); },
+        saldos_caixa: function(){ return sb.from("saldos_caixa").select("*").order("data",{ascending:false}); },
+        plano_tarefas: function(){ return sb.from("plano_tarefas").select("*").order("ordem"); },
+        plano_caminhos: function(){ return sb.from("plano_caminhos").select("*").order("ordem"); },
+        prospeccao_diaria: function(){ return sb.from("prospeccao_diaria").select("*").order("data",{ascending:false}); },
+        organograma: function(){ return sb.from("organograma").select("*").order("ordem"); }
   };
   var r = await map[table]();
   if(r.error){ console.error(r.error); toast("Erro ao atualizar "+table); return; }
@@ -555,6 +575,7 @@ async function saveParams(p){
 /* ================= nav / shell ================= */
 var NAV = [
   {id:"painel", label:"Painel", icon:"grid"},
+  {id:"evolucao", label:"Evolução 2027", icon:"chart"},
   {id:"clientes", label:"Clientes", icon:"users"},
   {id:"funil", label:"Funil Comercial", icon:"filter"},
   {id:"consorcio", label:"Funil Consórcio", icon:"coins"},
@@ -588,7 +609,7 @@ var ICONS = {
   receipt:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 3h12v18l-2.5-1.6L13 21l-2.5-1.6L8 21l-2-1.6z"/><path d="M9 8h6M9 12h6M9 16h3"/></svg>'
 };
 var NAV_GRUPOS = [
-  {nome:null, itens:["painel"]},
+  {nome:null, itens:["painel","evolucao"]},
   {nome:null, itens:["clientes"]},
   {nome:"Comercial", itens:["funil","consorcio","retornos","relatorios","empresas"]},
   {nome:null, itens:["implantacao"]},
@@ -662,6 +683,7 @@ function render(){
   renderNotifBell();
   if(state.loading){ main.innerHTML = '<div class="empty">Carregando…</div>'; return; }
   if(state.tab==="painel") main.innerHTML = viewPainel();
+  else if(state.tab==="evolucao") main.innerHTML = viewEvolucao();
   else if(state.tab==="clientes") main.innerHTML = viewClientes();
   else if(state.tab==="funil") main.innerHTML = viewFunil();
   else if(state.tab==="consorcio") main.innerHTML = viewConsorcio();
@@ -721,6 +743,7 @@ function viewPainel(){
 
   return '<div class="topbar"><div><h1>Painel</h1><div class="desc">Visão geral — '+monthLabel(mesAtual)+'</div></div></div>'+
   painelBoletosAlertaHtml()+'<div class="tiles">'+
+    (state.plano_tarefas&&state.plano_tarefas.length? (function(){ var r=planoResumo(state.plano_tarefas); return '<div class="tile" style="cursor:pointer;" id="painel-plano-tile"><div class="label">Plano 2027</div><div class="value">'+pctTxt(r.pct)+'</div><div class="sub">'+barraProgresso(r.pct)+'<div style="margin-top:6px;">'+r.feitas+' de '+r.n+' feitas'+(r.atrasadas? ' · <span style="color:var(--danger)">'+r.atrasadas+' atrasada(s)</span>':'')+'</div></div></div>'; })() : '')+
     tile("Clientes ativos", ativos.length, (state.clientes.length-ativos.length)+" cancelado(s)")+
     tile("Faturamento líquido — "+monthLabel(mesAtual), fmtMoney(fatMes), meta? ("Meta: "+fmtMoney(meta)+" · "+fmtPct(meta?fatMes/meta:0)+" atingido") : "Defina uma meta em Parâmetros")+
     tile("Tarefas em aberto (vencidas/hoje)", tarefasPendHoje.length, "")+
@@ -1926,8 +1949,8 @@ function viewFinanceiroFluxo(){
   return tiles + tabela;
 }
 
-function viewFinanceiro(){
-  var header = '<div class="topbar"><div><h1>Financeiro</h1><div class="desc">Acesso restrito (Henrique e Kelly) · fluxo de caixa de comissões, comissão por cliente, recebimentos e baixa</div></div><button class="btn btn-primary" id="fin-importar-extrato">📄 Importar extrato da operadora</button></div>';
+function viewFinanceiroComissoes(){
+  var header = '<div class="rowflex" style="justify-content:flex-end;margin-bottom:12px;"><button class="btn btn-primary" id="fin-importar-extrato">📄 Importar extrato da operadora</button></div>';
   var todos = state.clientes.slice().sort(function(a,b){ return clienteLabel(a).localeCompare(clienteLabel(b)); });
   if(!todos.length) return header + '<div class="card"><div class="card-body"><div class="empty">Nenhum cliente cadastrado ainda.</div></div></div>';
   var q = (finFiltro.busca||"").toLowerCase();
@@ -2206,6 +2229,450 @@ function ultimaParcelaOperadoraHtml(c){
   var u = (comissaoCfg(c)||{}).ultima_parcela_operadora; if(!u) return "";
   var meses = (function(a, b){ var pa=a.split("-"), pb=b.split("-"); return (parseInt(pb[0])-parseInt(pa[0]))*12 + (parseInt(pb[1])-parseInt(pa[1])); })(u.ref, todayMonthKey());
   return '<div class="muted" style="font-size:11.5px;" title="Última parcela que apareceu no extrato da operadora">'+escapeHtml(u.operadora||"")+': '+u.n+'ª em '+monthLabel(u.ref)+(meses>0? ' · agora ~'+(u.n+meses)+'ª' : '')+'</div>';
+}
+
+/* ================= FINANCEIRO 2027: caixa, lançamentos e DRE ================= */
+var FIN_CATEGORIAS_DESPESA = ["Pessoal (salários e encargos)","Pró-labore","Estrutura (aluguel, condomínio, luz, internet)","Sistemas e ferramentas","Contabilidade e serviços","Comercial e marketing","Impostos e taxas","Tarifas bancárias e juros","Outras despesas","Empréstimos (parcelas)","Investimentos (consórcio, aplicações)"];
+var FIN_ABAIXO_DA_LINHA = ["Pró-labore","Impostos e taxas","Empréstimos (parcelas)","Investimentos (consórcio, aplicações)"];
+var FIN_CATEGORIAS_RECEITA = ["Vitalício da carteira (total do mês)","Bônus e campanhas de operadora","Pós-venda (mensalidade dos clientes)","Consultoria","Outras receitas"];
+var financeiroSection = "visao"; // visao | lancamentos | dre | comissoes
+var finMes = null;               // mês filtrado na aba Lançamentos (AAAA-MM)
+var finAno = null;               // ano do DRE
+
+function finLanc(){ return state.lancamentos_financeiros || []; }
+function finMesDe(s){ return monthKeyFromISO(s); }
+/* Comissões recebidas no mês (valor bruto lançado por cliente, pela data de recebimento). */
+function finComissoesBrutasMes(mk){
+  return (state.comissoes_recebidas||[]).filter(function(c){ return finMesDe(c.data_recebimento)===mk; })
+    .reduce(function(s,c){ return s+(Number(c.valor)||0); },0);
+}
+function finSomaMes(mk, tipo, categoria){
+  return finLanc().filter(function(l){ return l.tipo===tipo && finMesDe(l.data)===mk && (!categoria || l.categoria===categoria); })
+    .reduce(function(s,l){ return s+(Number(l.valor)||0); },0);
+}
+/* Monta as linhas do DRE de um mês. */
+function finDreMes(mk){
+  var taxa = state.params.taxa_imposto||0;
+  var comissoes = finComissoesBrutasMes(mk);
+  var outrasReceitas = finSomaMes(mk,"Receita");
+  var receitaBruta = comissoes + outrasReceitas;
+  var impostoRetido = comissoes*taxa;
+  var impostosLanc = finSomaMes(mk,"Despesa","Impostos e taxas");
+  var receitaLiquida = receitaBruta - impostoRetido - impostosLanc;
+  var despesas = {};
+  FIN_CATEGORIAS_DESPESA.forEach(function(cat){ if(FIN_ABAIXO_DA_LINHA.indexOf(cat)<0) despesas[cat]=finSomaMes(mk,"Despesa",cat); });
+  var totalDespesas = Object.keys(despesas).reduce(function(s,k){ return s+despesas[k]; },0);
+  var resultadoOperacional = receitaLiquida - totalDespesas;
+  var prolabore = finSomaMes(mk,"Despesa","Pró-labore");
+  var resultadoFinal = resultadoOperacional - prolabore;
+  var emprestimos = finSomaMes(mk,"Despesa","Empréstimos (parcelas)");
+  var investimentos = finSomaMes(mk,"Despesa","Investimentos (consórcio, aplicações)");
+  var sobraCaixa = resultadoFinal - emprestimos - investimentos;
+  return {emprestimos:emprestimos, investimentos:investimentos, sobraCaixa:sobraCaixa, comissoes:comissoes, outrasReceitas:outrasReceitas, receitaBruta:receitaBruta, impostoRetido:impostoRetido, impostosLanc:impostosLanc,
+    receitaLiquida:receitaLiquida, despesas:despesas, totalDespesas:totalDespesas, resultadoOperacional:resultadoOperacional,
+    prolabore:prolabore, resultadoFinal:resultadoFinal, margem: receitaBruta>0? resultadoFinal/receitaBruta : null};
+}
+/* Último saldo conferido + tudo que entrou e saiu depois dele. */
+function finCaixa(){
+  var saldos = (state.saldos_caixa||[]).slice().sort(function(a,b){ return a.data<b.data?1:-1; });
+  var ultimo = saldos[0];
+  if(!ultimo) return null;
+  var taxa = state.params.taxa_imposto||0;
+  var hoje = todayISO();
+  var entradas = (state.comissoes_recebidas||[]).filter(function(c){ return c.data_recebimento && c.data_recebimento>ultimo.data && c.data_recebimento<=hoje; })
+    .reduce(function(s,c){ return s+(Number(c.valor)||0)*(1-taxa); },0);
+  entradas += finLanc().filter(function(l){ return l.tipo==="Receita" && l.data>ultimo.data && l.data<=hoje; }).reduce(function(s,l){ return s+(Number(l.valor)||0); },0);
+  var saidas = finLanc().filter(function(l){ return l.tipo==="Despesa" && l.data>ultimo.data && l.data<=hoje; }).reduce(function(s,l){ return s+(Number(l.valor)||0); },0);
+  return {ultimo:ultimo, entradas:entradas, saidas:saidas, atual: Number(ultimo.saldo)+entradas-saidas};
+}
+/* Despesa fixa mensal = despesas marcadas como recorrentes no mês atual (ou no último mês que tiver). */
+function finDespesaFixa(){
+  var rec = finLanc().filter(function(l){ return l.tipo==="Despesa" && l.recorrente; });
+  if(!rec.length) return {valor:0, mes:null};
+  var meses = {}; rec.forEach(function(l){ var mk=finMesDe(l.data); meses[mk]=(meses[mk]||0)+(Number(l.valor)||0); });
+  var atual = todayMonthKey();
+  var mk = meses[atual]!=null ? atual : Object.keys(meses).sort().pop();
+  return {valor:meses[mk], mes:mk};
+}
+
+function viewFinanceiro(){
+  var header = '<div class="topbar"><div><h1>Financeiro</h1><div class="desc">Acesso restrito (Henrique e Kelly) · caixa, despesas, DRE e comissões</div></div>'+
+    (financeiroSection==="lancamentos"||financeiroSection==="visao" ? '<div class="rowflex"><button class="btn btn-ghost" id="fin-btn-saldo">Conferir saldo do banco</button><button class="btn btn-primary" id="fin-btn-novo">+ Novo lançamento</button></div>' : '')+
+    '</div>'+
+    '<div class="tabs2">'+tabbtn("fin-sec","visao","Visão geral",financeiroSection)+tabbtn("fin-sec","lancamentos","Lançamentos",financeiroSection)+tabbtn("fin-sec","dre","DRE",financeiroSection)+tabbtn("fin-sec","comissoes","Comissões por cliente",financeiroSection)+'</div>';
+  if(state.lancamentos_financeiros===null){
+    return header + '<div class="card"><div class="card-body"><div class="empty">Falta ativar o módulo no banco de dados: rode o arquivo <b>migracao-financeiro-dre-2026-12.sql</b> no Supabase (SQL Editor) e recarregue a página.</div></div></div>';
+  }
+  if(financeiroSection==="lancamentos") return header + viewFinLancamentos();
+  if(financeiroSection==="dre") return header + viewFinDre();
+  if(financeiroSection==="comissoes") return header + viewFinanceiroComissoes();
+  return header + viewFinVisao();
+}
+
+function viewFinVisao(){
+  var mk = todayMonthKey();
+  var caixa = finCaixa();
+  var fixa = finDespesaFixa();
+  var folego = (caixa && fixa.valor>0) ? caixa.atual/fixa.valor : null;
+  var dre = finDreMes(mk);
+  var previsto = faturamentoDoMes(mk, state.clientes, state.params);
+  var meses=[]; for(var i=-5;i<=0;i++) meses.push(monthKeyAdd(mk,i));
+  return '<div class="tiles">'+
+    tile("Caixa hoje", caixa? fmtMoney(caixa.atual) : "—", caixa? "conferido em "+fmtDateISO(caixa.ultimo.data)+" ("+fmtMoney(caixa.ultimo.saldo)+")"+(caixa.entradas||caixa.saidas? " · +"+fmtMoney(caixa.entradas)+" / −"+fmtMoney(caixa.saidas)+" depois":"") : "Clique em “Conferir saldo do banco”")+
+    tile("Despesa fixa mensal", fixa.valor? fmtMoney(fixa.valor) : "—", fixa.valor? "recorrentes de "+monthLabel(fixa.mes) : "Marque as despesas fixas como recorrentes")+
+    tile("Fôlego de caixa", folego!=null? folego.toFixed(1).replace(".",",")+" meses" : "—", folego!=null? (folego<3?"Abaixo de 3 meses: atenção":"Meses que o caixa paga sem nenhuma venda") : "Aparece após cadastrar as despesas fixas")+
+    tile("Resultado de "+monthLabel(mk), fmtMoney(dre.resultadoFinal), "Sobra de caixa: "+fmtMoney(dre.sobraCaixa)+" (após empréstimo e consórcio)")+
+    tile("Comissão prevista no mês", fmtMoney(previsto), "líquida, pela carteira cadastrada")+
+  '</div>'+
+  '<div class="card"><div class="card-head"><h2>Últimos 6 meses</h2><div class="meta">regime de caixa · comissões pela data de recebimento</div></div>'+
+    '<div class="card-body tablewrap"><table class="grid"><thead><tr><th>Mês</th><th class="num">Receita bruta</th><th class="num">Impostos</th><th class="num">Despesas</th><th class="num">Pró-labore</th><th class="num">Lucro</th><th class="num">Empréstimo + consórcio</th><th class="num">Sobra de caixa</th></tr></thead><tbody>'+
+    meses.map(function(m){ var d=finDreMes(m);
+      return '<tr><td>'+monthLabel(m)+(m===mk?' <span class="tag">atual</span>':'')+'</td><td class="num">'+fmtMoney(d.receitaBruta)+'</td><td class="num">'+fmtMoney(d.impostoRetido+d.impostosLanc)+'</td><td class="num">'+fmtMoney(d.totalDespesas)+'</td><td class="num">'+fmtMoney(d.prolabore)+'</td><td class="num" style="font-weight:700;color:'+(d.resultadoFinal<0?'var(--danger)':'var(--success)')+'">'+fmtMoney(d.resultadoFinal)+'</td><td class="num">'+fmtMoney(d.emprestimos+d.investimentos)+'</td><td class="num" style="font-weight:700;color:'+(d.sobraCaixa<0?'var(--danger)':'var(--success)')+'">'+fmtMoney(d.sobraCaixa)+'</td></tr>';
+    }).join("")+
+    '</tbody></table></div></div>'+
+  finHistoricoSaldos();
+}
+function finHistoricoSaldos(){
+  var saldos = (state.saldos_caixa||[]).slice().sort(function(a,b){ return a.data<b.data?1:-1; });
+  return '<div class="card"><div class="card-head"><h2>Saldos conferidos no banco</h2><div class="meta">confira 1x por semana para o sistema não se descolar do banco</div></div><div class="card-body">'+
+    (saldos.length? '<div class="tablewrap"><table class="grid"><thead><tr><th>Data</th><th class="num">Saldo</th><th>Observação</th><th></th></tr></thead><tbody>'+
+      saldos.map(function(s){ return '<tr><td>'+fmtDateISO(s.data)+'</td><td class="num">'+fmtMoney(s.saldo)+'</td><td>'+escapeHtml(s.observacoes||"")+'</td><td><button class="linklike" data-fin-del-saldo="'+s.id+'">remover</button></td></tr>'; }).join("")+
+    '</tbody></table></div>' : '<div class="empty">Nenhum saldo conferido ainda.</div>')+
+  '</div></div>';
+}
+
+function viewFinLancamentos(){
+  if(!finMes) finMes = todayMonthKey();
+  var lista = finLanc().filter(function(l){ return finMesDe(l.data)===finMes; }).sort(function(a,b){ return a.data<b.data?-1:1; });
+  var rec = lista.filter(function(l){ return l.tipo==="Receita"; }).reduce(function(s,l){ return s+(Number(l.valor)||0); },0);
+  var desp = lista.filter(function(l){ return l.tipo==="Despesa"; }).reduce(function(s,l){ return s+(Number(l.valor)||0); },0);
+  var anterior = monthKeyAdd(finMes,-1);
+  var fixasAnt = finLanc().filter(function(l){ return l.recorrente && finMesDe(l.data)===anterior; });
+  return '<div class="rowflex" style="margin:4px 0 14px;gap:8px;">'+
+      '<button class="btn btn-ghost btn-sm" data-fin-mes="'+monthKeyAdd(finMes,-1)+'">‹</button><b style="min-width:90px;text-align:center;">'+monthLabel(finMes)+'</b><button class="btn btn-ghost btn-sm" data-fin-mes="'+monthKeyAdd(finMes,1)+'">›</button>'+
+      (fixasAnt.length? '<button class="btn btn-ghost btn-sm" id="fin-copiar-fixas">Copiar '+fixasAnt.length+' fixa(s) de '+monthLabel(anterior)+'</button>' : '')+
+    '</div>'+
+    '<div class="tiles">'+tile("Comissões recebidas", fmtMoney(finComissoesBrutasMes(finMes)), "lançadas em Comissões por cliente")+tile("Outras receitas", fmtMoney(rec), "")+tile("Despesas", fmtMoney(desp), "inclui pró-labore e impostos lançados")+'</div>'+
+    '<div class="card"><div class="card-body">'+
+    (lista.length? '<div class="tablewrap"><table class="grid"><thead><tr><th>Data</th><th>Tipo</th><th>Categoria</th><th>Descrição</th><th class="num">Valor</th><th>Fixa</th><th></th></tr></thead><tbody>'+
+      lista.map(function(l){ return '<tr><td>'+fmtDateISO(l.data)+'</td><td>'+(l.tipo==="Receita"?'<span class="pill pill-ok">Receita</span>':'<span class="pill pill-bad">Despesa</span>')+'</td><td>'+escapeHtml(l.categoria)+'</td><td>'+escapeHtml(l.descricao||"")+'</td><td class="num">'+fmtMoney(l.valor)+'</td><td>'+(l.recorrente?'sim':'')+'</td><td><button class="linklike" data-fin-edit="'+l.id+'">editar</button></td></tr>'; }).join("")+
+    '</tbody></table></div>' : '<div class="empty">Nenhum lançamento em '+monthLabel(finMes)+'. Comece cadastrando as despesas fixas (aluguel, salários, sistemas, contador) e marque “fixa”.</div>')+
+    '</div></div>';
+}
+
+function viewFinDre(){
+  if(!finAno) finAno = todayISO().slice(0,4);
+  var meses=[]; for(var m=1;m<=12;m++) meses.push(finAno+"-"+pad2(m));
+  var dres = meses.map(finDreMes);
+  function soma(fn){ return dres.reduce(function(s,d){ return s+fn(d); },0); }
+  function linha(label, fn, opts){
+    opts = opts||{};
+    var total = soma(fn);
+    var style = opts.bold? 'font-weight:700;' : '';
+    if(opts.bg) style += 'background:var(--surface-2,rgba(0,0,0,.03));';
+    return '<tr style="'+style+'"><td style="white-space:nowrap;'+(opts.indent?'padding-left:24px;':'')+'">'+label+'</td>'+
+      dres.map(function(d){ var v=fn(d); return '<td class="num"'+(opts.cor&&v<0?' style="color:var(--danger)"':'')+'>'+(v? fmtMoney(opts.neg?-v:v) : '<span class="muted">—</span>')+'</td>'; }).join("")+
+      '<td class="num"'+(opts.cor&&total<0?' style="color:var(--danger)"':'')+'><b>'+fmtMoney(opts.neg?-total:total)+'</b></td></tr>';
+  }
+  var cats = FIN_CATEGORIAS_DESPESA.filter(function(c){ return FIN_ABAIXO_DA_LINHA.indexOf(c)<0; });
+  var recTotal = soma(function(d){return d.receitaBruta;}), resTotal = soma(function(d){return d.resultadoFinal;});
+  return '<div class="rowflex" style="margin:4px 0 14px;gap:8px;"><button class="btn btn-ghost btn-sm" data-fin-ano="'+(parseInt(finAno)-1)+'">‹</button><b>DRE '+finAno+'</b><button class="btn btn-ghost btn-sm" data-fin-ano="'+(parseInt(finAno)+1)+'">›</button>'+
+    '<span class="muted" style="margin-left:8px;">Margem do ano: <b>'+(recTotal>0? fmtPct(resTotal/recTotal) : '—')+'</b></span></div>'+
+    '<div class="card"><div class="card-body tablewrap"><table class="grid" style="font-size:12.5px;"><thead><tr><th>Linha</th>'+meses.map(function(m){ return '<th class="num">'+monthLabel(m).split("/")[0]+'</th>'; }).join("")+'<th class="num">Total</th></tr></thead><tbody>'+
+      linha("(+) Comissões recebidas", function(d){return d.comissoes;}, {indent:true})+
+      linha("(+) Outras receitas", function(d){return d.outrasReceitas;}, {indent:true})+
+      linha("= Receita bruta", function(d){return d.receitaBruta;}, {bold:true, bg:true})+
+      linha("(−) Imposto retido nas comissões ("+fmtPct(state.params.taxa_imposto||0)+")", function(d){return d.impostoRetido;}, {indent:true, neg:true})+
+      linha("(−) Outros impostos e taxas", function(d){return d.impostosLanc;}, {indent:true, neg:true})+
+      linha("= Receita líquida", function(d){return d.receitaLiquida;}, {bold:true, bg:true})+
+      cats.map(function(c){ return linha("(−) "+c, function(d){return d.despesas[c];}, {indent:true, neg:true}); }).join("")+
+      linha("= Resultado operacional", function(d){return d.resultadoOperacional;}, {bold:true, bg:true, cor:true})+
+      linha("(−) Pró-labore", function(d){return d.prolabore;}, {indent:true, neg:true})+
+      linha("= Resultado final (lucro)", function(d){return d.resultadoFinal;}, {bold:true, bg:true, cor:true})+
+      linha("(−) Parcelas de empréstimo", function(d){return d.emprestimos;}, {indent:true, neg:true})+
+      linha("(−) Investimentos (consórcio)", function(d){return d.investimentos;}, {indent:true, neg:true})+
+      linha("= Sobra de caixa do mês", function(d){return d.sobraCaixa;}, {bold:true, bg:true, cor:true})+
+    '</tbody></table></div></div>'+
+    '<div class="muted" style="font-size:12.5px;margin-top:8px;">Regime de caixa: cada valor entra no mês em que foi recebido ou pago. As comissões vêm da aba “Comissões por cliente”; o resto, da aba “Lançamentos”.</div>';
+}
+
+function openFinLancamentoModal(l){
+  l = l || {tipo:"Despesa", data: (finMes && finMes!==todayMonthKey()? finMes+"-01" : todayISO()), recorrente:false};
+  function catOptions(tipo, atual){ return (tipo==="Receita"?FIN_CATEGORIAS_RECEITA:FIN_CATEGORIAS_DESPESA).map(function(c){ return '<option'+(c===atual?' selected':'')+'>'+c+'</option>'; }).join(""); }
+  var body =
+    '<div class="field row2"><div class="field"><label>Tipo</label><select id="finl-tipo"><option'+(l.tipo==="Despesa"?' selected':'')+'>Despesa</option><option'+(l.tipo==="Receita"?' selected':'')+'>Receita</option></select></div>'+
+    '<div class="field"><label>Data (pagamento ou recebimento)</label><input type="date" id="finl-data" value="'+(l.data||"")+'"></div></div>'+
+    '<div class="field row2"><div class="field"><label>Categoria</label><select id="finl-cat">'+catOptions(l.tipo,l.categoria)+'</select></div>'+moneyFieldHtml("finl-valor", l.valor, "Valor (R$)")+'</div>'+
+    '<div class="field"><label>Descrição</label><input id="finl-desc" value="'+escapeHtml(l.descricao||"")+'" placeholder="ex: aluguel da sala, salário Kelly, contador"></div>'+
+    '<label class="rowflex" style="font-weight:400;margin-top:8px;"><input type="checkbox" id="finl-rec" '+(l.recorrente?'checked':'')+'> Despesa/receita fixa (se repete todo mês)</label>'+
+    (l.id? '<div style="margin-top:14px;"><button type="button" class="linklike" id="finl-del" style="color:var(--danger)">Excluir este lançamento</button></div>' : '');
+  openModal(l.id? "Editar lançamento" : "Novo lançamento", body, async function(close){
+    var valor = parseMoneyBR(document.getElementById("finl-valor").value);
+    var data = document.getElementById("finl-data").value;
+    if(!valor || !data){ toast("Informe a data e o valor."); return; }
+    var rec = {tipo:document.getElementById("finl-tipo").value, data:data, categoria:document.getElementById("finl-cat").value,
+      descricao:document.getElementById("finl-desc").value.trim(), valor:valor, recorrente:document.getElementById("finl-rec").checked};
+    var ok = l.id? await dbUpdate("lancamentos_financeiros", l.id, rec) : await dbInsert("lancamentos_financeiros", rec);
+    if(l.id && ok) await reload("lancamentos_financeiros");
+    if(ok) close();
+  });
+  var tipoEl = document.getElementById("finl-tipo");
+  tipoEl.onchange = function(){ document.getElementById("finl-cat").innerHTML = catOptions(tipoEl.value, null); };
+  var del = document.getElementById("finl-del");
+  if(del) del.onclick = async function(){
+    if(!confirm("Excluir este lançamento? Não dá para desfazer.")) return;
+    if(await dbDelete("lancamentos_financeiros", l.id)) document.getElementById("modal-root").innerHTML="";
+  };
+}
+function openFinSaldoModal(){
+  var body = '<div class="field row2"><div class="field"><label>Data</label><input type="date" id="fins-data" value="'+todayISO()+'"></div>'+moneyFieldHtml("fins-valor", null, "Saldo no banco (R$)")+'</div>'+
+    '<div class="field"><label>Observação</label><input id="fins-obs" placeholder="ex: soma das contas PJ"></div>'+
+    '<div class="muted" style="font-size:12.5px;margin-top:6px;">O caixa do sistema parte do último saldo conferido e soma o que entrou e saiu depois dele.</div>';
+  openModal("Conferir saldo do banco", body, async function(close){
+    var v = parseMoneyBR(document.getElementById("fins-valor").value);
+    var d = document.getElementById("fins-data").value;
+    if(v===null || isNaN(v) || !d){ toast("Informe a data e o saldo."); return; }
+    if(await dbInsert("saldos_caixa", {data:d, saldo:v, observacoes:document.getElementById("fins-obs").value.trim()})) close();
+  });
+}
+function wireFinanceiroCaixa(){
+  Array.prototype.forEach.call(document.querySelectorAll("[data-fin-sec-tab]"), function(el){ el.onclick=function(){ financeiroSection=el.getAttribute("data-fin-sec-tab"); render(); }; });
+  Array.prototype.forEach.call(document.querySelectorAll("[data-fin-mes]"), function(el){ el.onclick=function(){ finMes=el.getAttribute("data-fin-mes"); render(); }; });
+  Array.prototype.forEach.call(document.querySelectorAll("[data-fin-ano]"), function(el){ el.onclick=function(){ finAno=el.getAttribute("data-fin-ano"); render(); }; });
+  var bNovo = document.getElementById("fin-btn-novo"); if(bNovo) bNovo.onclick=function(){ openFinLancamentoModal(null); };
+  var bSaldo = document.getElementById("fin-btn-saldo"); if(bSaldo) bSaldo.onclick=openFinSaldoModal;
+  Array.prototype.forEach.call(document.querySelectorAll("[data-fin-edit]"), function(el){ el.onclick=function(){ var l=finLanc().filter(function(x){return x.id===el.getAttribute("data-fin-edit");})[0]; if(l) openFinLancamentoModal(l); }; });
+  Array.prototype.forEach.call(document.querySelectorAll("[data-fin-del-saldo]"), function(el){ el.onclick=async function(){ if(confirm("Remover este saldo conferido?")) await dbDelete("saldos_caixa", el.getAttribute("data-fin-del-saldo")); }; });
+  var bCopiar = document.getElementById("fin-copiar-fixas");
+  if(bCopiar) bCopiar.onclick = async function(){
+    var anterior = monthKeyAdd(finMes,-1);
+    var fixas = finLanc().filter(function(l){ return l.recorrente && finMesDe(l.data)===anterior; });
+    var jaExistem = finLanc().filter(function(l){ return l.recorrente && finMesDe(l.data)===finMes; }).map(function(l){ return l.categoria+"|"+(l.descricao||""); });
+    var novos = fixas.filter(function(l){ return jaExistem.indexOf(l.categoria+"|"+(l.descricao||""))<0; }).map(function(l){
+      var dia = parseInt(String(l.data).slice(8,10)); var p=finMes.split("-"); var ult=new Date(parseInt(p[0]),parseInt(p[1]),0).getDate();
+      return {tipo:l.tipo, categoria:l.categoria, descricao:l.descricao, valor:l.valor, recorrente:true, data: finMes+"-"+pad2(Math.min(dia,ult)), criado_por: currentUser()};
+    });
+    if(!novos.length){ toast("As fixas de "+monthLabel(anterior)+" já estão neste mês."); return; }
+    var r = await sb.from("lancamentos_financeiros").insert(novos);
+    if(r.error){ toast("Erro ao copiar: "+r.error.message); return; }
+    toast(novos.length+" lançamento(s) copiado(s). Confira os valores.");
+    await reload("lancamentos_financeiros");
+  };
+}
+
+/* ================= EVOLUÇÃO 2027: plano, funil reverso, prospecção diária e organograma ================= */
+var evoSection = "plano"; // plano | funil | organograma
+var evoMes = null;
+var STATUS_PLANO = ["A fazer","Em andamento","Feito"];
+
+function planoPeso(t){ return t.status==="Feito"?1 : (t.status==="Em andamento"?0.5:0); }
+function planoAtrasada(t){ return t.status!=="Feito" && t.prazo && t.prazo < todayISO(); }
+function planoResumo(tarefas){
+  var n = tarefas.length, pontos = tarefas.reduce(function(s,t){ return s+planoPeso(t); },0);
+  return {n:n, feitas: tarefas.filter(function(t){return t.status==="Feito";}).length, andamento: tarefas.filter(function(t){return t.status==="Em andamento";}).length,
+    atrasadas: tarefas.filter(planoAtrasada).length, pct: n? pontos/n : 0};
+}
+function barraProgresso(pct, cor){
+  var w = Math.round(Math.max(0,Math.min(1,pct))*100);
+  return '<div style="height:10px;border-radius:999px;background:var(--accent-blue-bg);overflow:hidden;"><div style="height:100%;width:'+w+'%;border-radius:999px;background:'+(cor||'var(--success)')+';transition:width .4s;"></div></div>';
+}
+function pctTxt(v){ return Math.round((v||0)*100)+"%"; }
+
+function viewEvolucao(){
+  var header = '<div class="topbar"><div><h1>Evolução 2027</h1><div class="desc">O plano do ano, o funil em números e quem faz o quê</div></div></div>'+
+    '<div class="tabs2">'+tabbtn("evo-sec","plano","Plano 2027",evoSection)+tabbtn("evo-sec","funil","Funil e metas",evoSection)+tabbtn("evo-sec","organograma","Organograma",evoSection)+'</div>';
+  if(state.plano_tarefas===null) return header + '<div class="card"><div class="card-body"><div class="empty">Falta ativar este módulo no banco de dados: rode o arquivo <b>migracao-evolucao-2027-12.sql</b> no Supabase (SQL Editor) e recarregue a página.</div></div></div>';
+  if(evoSection==="funil") return header + viewEvoFunil();
+  if(evoSection==="organograma") return header + viewEvoOrganograma();
+  return header + viewEvoPlano();
+}
+
+/* ---------- PLANO ---------- */
+function viewEvoPlano(){
+  var tarefas = state.plano_tarefas||[];
+  var geral = planoResumo(tarefas);
+  var caminhos = (state.plano_caminhos||[]).slice().sort(function(a,b){ return a.ordem-b.ordem; });
+  var proxima = tarefas.filter(function(t){ return t.status!=="Feito" && t.prazo; }).sort(function(a,b){ return a.prazo<b.prazo?-1:1; })[0];
+  var html = '<div class="tiles">'+
+    tile("Avanço do plano", pctTxt(geral.pct), barraProgresso(geral.pct))+
+    tile("Tarefas feitas", geral.feitas+" de "+geral.n, geral.andamento+" em andamento")+
+    tile("Atrasadas", '<span style="color:'+(geral.atrasadas?'var(--danger)':'var(--success)')+'">'+geral.atrasadas+'</span>', geral.atrasadas? "Resolva ou ajuste o prazo hoje" : "Tudo em dia")+
+    tile("Próxima entrega", proxima? fmtDateISO(proxima.prazo) : "—", proxima? escapeHtml(proxima.titulo) : "")+
+  '</div>'+
+  '<div class="muted" style="font-size:12.5px;margin:-8px 0 14px;">Clique no status de uma tarefa para avançar: A fazer → Em andamento (conta 50%) → Feito (100%).</div>';
+  html += caminhos.map(function(c){
+    var ts = tarefas.filter(function(t){ return t.caminho===c.nome; }).sort(function(a,b){ return (a.ordem||0)-(b.ordem||0); });
+    var r = planoResumo(ts);
+    var cor = r.pct>=1? 'var(--success)' : (r.atrasadas? 'var(--danger)' : 'var(--navy)');
+    return '<div class="card"><div class="card-head"><div style="flex:1;min-width:240px;"><h2>'+escapeHtml(c.nome)+' <span class="tag">'+escapeHtml(c.periodo||"")+'</span></h2><div class="meta" style="margin-top:2px;">'+escapeHtml(c.descricao||"")+'</div></div>'+
+      '<div style="min-width:220px;flex:0 0 260px;"><div class="rowflex" style="justify-content:space-between;margin-bottom:6px;"><b style="font-size:20px;">'+pctTxt(r.pct)+'</b><span class="muted" style="font-size:12.5px;">'+r.feitas+'/'+r.n+' feitas'+(r.atrasadas? ' · <span style="color:var(--danger)">'+r.atrasadas+' atrasada(s)</span>':'')+'</span></div>'+barraProgresso(r.pct, cor)+'</div></div>'+
+      '<div class="card-body tablewrap"><table class="grid"><tbody>'+
+      ts.map(function(t){
+        var atr = planoAtrasada(t);
+        var pill = t.status==="Feito"? 'pill-ok' : (t.status==="Em andamento"? 'pill-warn' : '');
+        return '<tr'+(t.status==="Feito"?' style="opacity:.6"':'')+'><td style="width:130px;"><button class="pill '+pill+'" style="border:0;cursor:pointer;" data-plano-status="'+t.id+'">'+(t.status==="Feito"?"✓ ":"")+t.status+'</button></td>'+
+          '<td'+(t.status==="Feito"?' style="text-decoration:line-through"':'')+'>'+escapeHtml(t.titulo)+'</td>'+
+          '<td class="muted" style="white-space:nowrap;">'+escapeHtml(t.responsavel||"")+'</td>'+
+          '<td style="white-space:nowrap;'+(atr?'color:var(--danger);font-weight:700;':'')+'">'+(t.prazo? fmtDateISO(t.prazo):"—")+(atr?' ⚠':'')+'</td>'+
+          '<td><button class="linklike" data-plano-edit="'+t.id+'">editar</button></td></tr>';
+      }).join("")+
+      '</tbody></table>'+
+      '<button class="btn btn-ghost btn-sm" style="margin-top:10px;" data-plano-nova="'+escapeHtml(c.nome)+'">+ tarefa neste caminho</button></div></div>';
+  }).join("");
+  return html;
+}
+function openPlanoTarefaModal(t, caminho){
+  t = t || {caminho:caminho, status:"A fazer", responsavel: currentUserName()||"Henrique"};
+  var cams = (state.plano_caminhos||[]).slice().sort(function(a,b){ return a.ordem-b.ordem; });
+  var body = '<div class="field"><label>Tarefa</label><input id="pt-titulo" value="'+escapeHtml(t.titulo||"")+'"></div>'+
+    '<div class="field row2"><div class="field"><label>Caminho</label><select id="pt-caminho">'+cams.map(function(c){ return '<option'+(c.nome===t.caminho?' selected':'')+'>'+escapeHtml(c.nome)+'</option>'; }).join("")+'</select></div>'+
+    '<div class="field"><label>Responsável</label><input id="pt-resp" value="'+escapeHtml(t.responsavel||"")+'"></div></div>'+
+    '<div class="field row2"><div class="field"><label>Prazo</label><input type="date" id="pt-prazo" value="'+(t.prazo||"")+'"></div>'+
+    '<div class="field"><label>Status</label><select id="pt-status">'+STATUS_PLANO.map(function(s){ return '<option'+(s===t.status?' selected':'')+'>'+s+'</option>'; }).join("")+'</select></div></div>'+
+    (t.id? '<div style="margin-top:14px;"><button type="button" class="linklike" id="pt-del" style="color:var(--danger)">Excluir esta tarefa</button></div>' : '');
+  openModal(t.id? "Editar tarefa" : "Nova tarefa", body, async function(close){
+    var titulo = document.getElementById("pt-titulo").value.trim();
+    if(!titulo){ toast("Escreva a tarefa."); return; }
+    var st = document.getElementById("pt-status").value;
+    var rec = {titulo:titulo, caminho:document.getElementById("pt-caminho").value, responsavel:document.getElementById("pt-resp").value.trim(),
+      prazo:document.getElementById("pt-prazo").value||null, status:st, concluido_em: st==="Feito"? (t.concluido_em||new Date().toISOString()) : null};
+    if(!t.id){ var mesmas = (state.plano_tarefas||[]).filter(function(x){ return x.caminho===rec.caminho; }); rec.ordem = mesmas.reduce(function(m,x){ return Math.max(m,x.ordem||0); },0)+1; }
+    var ok = t.id? await dbUpdate("plano_tarefas", t.id, rec) : await dbInsert("plano_tarefas", rec);
+    if(ok) close();
+  });
+  var del = document.getElementById("pt-del");
+  if(del) del.onclick = async function(){ if(!confirm("Excluir esta tarefa?")) return; if(await dbDelete("plano_tarefas", t.id)) document.getElementById("modal-root").innerHTML=""; };
+}
+
+/* ---------- FUNIL REVERSO + PROSPECÇÃO DIÁRIA ---------- */
+function funilPremissas(){
+  var p = state.params;
+  return {ticket: Number(p.ticket_medio)||3000, ar: Number(p.conv_abordagem_reuniao)||0.10, rp: Number(p.conv_reuniao_proposta)||0.5, pv: Number(p.conv_proposta_venda)||0.3, dias: parseInt(p.dias_uteis_mes)||21};
+}
+function prospDoMes(mk){ return (state.prospeccao_diaria||[]).filter(function(r){ return monthKeyFromISO(r.data)===mk; }); }
+function somaCampo(lista, campo){ return lista.reduce(function(s,r){ return s+(Number(r[campo])||0); },0); }
+function viewEvoFunil(){
+  if(!evoMes){ evoMes = todayMonthKey(); if(!metaValorDoMes(evoMes) && metaValorDoMes("2027-01")) evoMes = "2027-01"; }
+  var mk = evoMes, P = funilPremissas();
+  var meta = metaValorDoMes(mk);
+  var vendasNec = meta? meta/P.ticket : 0;
+  var propNec = vendasNec/P.pv, reuNec = propNec/P.rp, abNec = reuNec/P.ar;
+  var reg = prospDoMes(mk);
+  var real = {ab: somaCampo(reg,"abordagens"), reu: somaCampo(reg,"reunioes"), prop: somaCampo(reg,"propostas"), vendas: vendasQtdDoMesSaude(mk), valor: vendasValorDoMes(mk)};
+  var hoje = todayISO();
+  var diasComRegistro = {}; reg.forEach(function(r){ diasComRegistro[r.data]=1; });
+  function etapa(label, nec, feito, sub){
+    var pct = nec? feito/nec : 0;
+    return '<div style="padding:14px 0;border-bottom:1px solid var(--line);">'+
+      '<div class="rowflex" style="justify-content:space-between;margin-bottom:6px;"><b>'+label+'</b><span><b style="font-size:18px;">'+fmtNum(feito)+'</b> <span class="muted">de '+fmtNum(Math.ceil(nec))+' · '+pctTxt(pct)+'</span></span></div>'+
+      barraProgresso(pct, pct>=1?'var(--success)':'var(--navy)')+
+      '<div class="muted" style="font-size:12.5px;margin-top:6px;">'+sub+'</div></div>';
+  }
+  var porDia = function(v){ return (Math.ceil(v/P.dias*10)/10).toString().replace(".",","); };
+  var porSemana = function(v){ return Math.ceil(v/(P.dias/5)); };
+  var metaCons = metaConsorcioDoMes(mk), cons = consorcioVendidoDoMes(mk);
+  return '<div class="rowflex" style="margin:4px 0 14px;gap:8px;"><button class="btn btn-ghost btn-sm" data-evo-mes="'+monthKeyAdd(mk,-1)+'">‹</button><b style="min-width:90px;text-align:center;">'+monthLabel(mk)+'</b><button class="btn btn-ghost btn-sm" data-evo-mes="'+monthKeyAdd(mk,1)+'">›</button></div>'+
+  '<div class="tiles">'+
+    tile("Meta de venda (saúde/vida)", meta? fmtMoney(meta) : "—", meta? "Vendido: "+fmtMoney(real.valor)+" · "+pctTxt(real.valor/meta) : "Sem meta neste mês")+
+    tile("Abordagens por dia útil", porDia(abNec), "para bater a meta · "+porSemana(abNec)+" por semana")+
+    tile("Reuniões por semana", porSemana(reuNec), "propostas por semana: "+porSemana(propNec))+
+    tile("Consórcio (cartas)", metaCons? fmtMoney(cons)+" de "+fmtMoney(metaCons) : fmtMoney(cons), metaCons? pctTxt(cons/metaCons)+" da meta" : "Sem meta neste mês")+
+  '</div>'+
+  '<div class="card"><div class="card-head"><h2>Funil reverso de '+monthLabel(mk)+'</h2><div class="meta">o que precisa acontecer × o que já aconteceu</div></div><div class="card-body" style="padding-top:0;">'+
+    etapa("1. Abordagens", abNec, real.ab, "LinkedIn, telefone e WhatsApp · "+pctTxt(P.ar)+" viram reunião")+
+    etapa("2. Reuniões", reuNec, real.reu, pctTxt(P.rp)+" das reuniões viram proposta")+
+    etapa("3. Propostas", propNec, real.prop, pctTxt(P.pv)+" das propostas fecham")+
+    etapa("4. Vendas", vendasNec, real.vendas, "ticket médio de "+fmtMoney(P.ticket)+" · vendas = negócios ganhos no Funil Comercial")+
+  '</div></div>'+
+  '<div class="card"><div class="card-head"><h2>Registro do dia</h2><div class="meta">'+Object.keys(diasComRegistro).length+' dia(s) registrados em '+monthLabel(mk)+'</div></div><div class="card-body">'+
+    '<div class="field row3"><div class="field"><label>Data</label><input type="date" id="pd-data" value="'+hoje+'"></div><div class="field"><label>Pessoa</label><select id="pd-pessoa">'+["Henrique","Kelly"].map(function(n){ return '<option'+(n===(currentUserName()||"Henrique")?' selected':'')+'>'+n+'</option>'; }).join("")+'</select></div><div class="field"><label>Abordagens</label><input type="number" min="0" id="pd-ab"></div></div>'+
+    '<div class="field row3"><div class="field"><label>Conexões aceitas</label><input type="number" min="0" id="pd-con"></div><div class="field"><label>Respostas</label><input type="number" min="0" id="pd-resp"></div><div class="field"><label>Reuniões marcadas</label><input type="number" min="0" id="pd-reu"></div></div>'+
+    '<div class="field row2"><div class="field"><label>Propostas enviadas</label><input type="number" min="0" id="pd-prop"></div><div class="field"><label>Observação</label><input id="pd-obs" placeholder="opcional"></div></div>'+
+    '<button class="btn btn-primary" id="pd-salvar" style="width:fit-content;margin-top:6px;">Salvar o dia</button>'+
+    '<div class="muted" style="font-size:12.5px;margin-top:8px;">Salvar de novo na mesma data e pessoa substitui os números daquele dia.</div>'+
+    (reg.length? '<div class="tablewrap" style="margin-top:14px;"><table class="grid"><thead><tr><th>Data</th><th>Pessoa</th><th class="num">Abord.</th><th class="num">Conexões</th><th class="num">Respostas</th><th class="num">Reuniões</th><th class="num">Propostas</th><th></th></tr></thead><tbody>'+
+      reg.slice().sort(function(a,b){ return a.data<b.data?1:-1; }).map(function(r){ return '<tr><td>'+fmtDateISO(r.data)+'</td><td>'+escapeHtml(r.pessoa)+'</td><td class="num">'+(r.abordagens||0)+'</td><td class="num">'+(r.conexoes||0)+'</td><td class="num">'+(r.respostas||0)+'</td><td class="num">'+(r.reunioes||0)+'</td><td class="num">'+(r.propostas||0)+'</td><td><button class="linklike" data-pd-del="'+r.id+'">remover</button></td></tr>'; }).join("")+
+    '</tbody></table></div>' : '')+
+  '</div></div>'+
+  '<div class="card"><div class="card-head"><h2>Premissas do funil</h2><div class="meta">ajuste com os números reais conforme o ano anda</div></div><div class="card-body">'+
+    '<div class="field row3">'+moneyFieldHtml("fp-ticket", P.ticket, "Ticket médio (mensalidade por venda)")+'<div class="field"><label>% abordagem → reunião</label><input type="number" step="0.1" id="fp-ar" value="'+(P.ar*100)+'"></div><div class="field"><label>% reunião → proposta</label><input type="number" step="0.1" id="fp-rp" value="'+(P.rp*100)+'"></div></div>'+
+    '<div class="field row3"><div class="field"><label>% proposta → venda</label><input type="number" step="0.1" id="fp-pv" value="'+(P.pv*100)+'"></div><div class="field"><label>Dias úteis no mês</label><input type="number" step="1" id="fp-dias" value="'+P.dias+'"></div><div class="field"></div></div>'+
+    '<button class="btn btn-ghost" id="fp-salvar" style="width:fit-content;">Salvar premissas</button>'+
+  '</div></div>';
+}
+function fmtNum(v){ return String(Math.round(v||0)); }
+function vendasQtdDoMesSaude(mk){ return leadsGanhosDoMes(mk).filter(function(l){ return l.produto!=="Consórcio"; }).length; }
+
+/* ---------- ORGANOGRAMA ---------- */
+function viewEvoOrganograma(){
+  var pessoas = (state.organograma||[]).slice().sort(function(a,b){ return (a.ordem||0)-(b.ordem||0); });
+  function lista(txt){ var it = String(txt||"").split("\n").map(function(s){ return s.trim(); }).filter(Boolean); return it.length? '<ul style="margin:6px 0 0 18px;padding:0;">'+it.map(function(s){ return '<li style="margin:3px 0;">'+escapeHtml(s)+'</li>'; }).join("")+'</ul>' : '<div class="muted">—</div>'; }
+  function card(p){
+    return '<div class="card" style="flex:1;min-width:300px;max-width:520px;margin:0;"><div class="card-head"><div><h2>'+escapeHtml(p.nome)+'</h2><div class="meta">'+escapeHtml(p.cargo||"")+(p.area? ' · '+escapeHtml(p.area):'')+(p.reporta_a? ' · responde a '+escapeHtml(p.reporta_a):'')+'</div></div><button class="linklike" data-org-edit="'+p.id+'">editar</button></div>'+
+      '<div class="card-body"><div style="font-weight:700;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--text-soft);">Responsabilidades</div>'+lista(p.responsabilidades)+
+      '<div style="font-weight:700;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--text-soft);margin-top:14px;">Indicadores (KPIs)</div>'+lista(p.kpis)+
+      (p.rotina? '<div style="font-weight:700;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--text-soft);margin-top:14px;">Rotina</div><div style="margin-top:6px;">'+escapeHtml(p.rotina)+'</div>':'')+
+      '</div></div>';
+  }
+  var topo = pessoas.filter(function(p){ return !p.reporta_a; }), resto = pessoas.filter(function(p){ return p.reporta_a; });
+  return '<div class="rowflex" style="justify-content:flex-end;margin-bottom:12px;"><button class="btn btn-primary" id="org-novo">+ Pessoa / função</button></div>'+
+    (pessoas.length? '<div style="display:flex;flex-direction:column;align-items:center;gap:0;">'+
+      '<div style="display:flex;gap:16px;flex-wrap:wrap;justify-content:center;width:100%;">'+topo.map(card).join("")+'</div>'+
+      (resto.length? '<div style="width:2px;height:28px;background:var(--line);"></div><div style="display:flex;gap:16px;flex-wrap:wrap;justify-content:center;width:100%;">'+resto.map(card).join("")+'</div>' : '')+
+    '</div>' : '<div class="card"><div class="card-body"><div class="empty">Ninguém no organograma ainda.</div></div></div>');
+}
+function openOrgModal(p){
+  p = p || {};
+  var body = '<div class="field row2"><div class="field"><label>Nome</label><input id="og-nome" value="'+escapeHtml(p.nome||"")+'"></div><div class="field"><label>Cargo</label><input id="og-cargo" value="'+escapeHtml(p.cargo||"")+'"></div></div>'+
+    '<div class="field row3"><div class="field"><label>Área</label><input id="og-area" value="'+escapeHtml(p.area||"")+'"></div><div class="field"><label>Responde a</label><input id="og-rep" value="'+escapeHtml(p.reporta_a||"")+'" placeholder="vazio = topo"></div><div class="field"><label>Ordem</label><input type="number" id="og-ordem" value="'+(p.ordem||0)+'"></div></div>'+
+    '<div class="field"><label>Responsabilidades (uma por linha)</label><textarea id="og-resp" rows="5">'+escapeHtml(p.responsabilidades||"")+'</textarea></div>'+
+    '<div class="field"><label>KPIs (um por linha)</label><textarea id="og-kpis" rows="4">'+escapeHtml(p.kpis||"")+'</textarea></div>'+
+    '<div class="field"><label>Rotina</label><textarea id="og-rotina" rows="2">'+escapeHtml(p.rotina||"")+'</textarea></div>'+
+    (p.id? '<div style="margin-top:10px;"><button type="button" class="linklike" id="og-del" style="color:var(--danger)">Remover do organograma</button></div>':'');
+  openModal(p.id? "Editar "+escapeHtml(p.nome) : "Nova pessoa / função", body, async function(close){
+    var rec = {nome:document.getElementById("og-nome").value.trim(), cargo:document.getElementById("og-cargo").value.trim(), area:document.getElementById("og-area").value.trim(),
+      reporta_a:document.getElementById("og-rep").value.trim()||null, ordem:parseInt(document.getElementById("og-ordem").value)||0,
+      responsabilidades:document.getElementById("og-resp").value, kpis:document.getElementById("og-kpis").value, rotina:document.getElementById("og-rotina").value.trim()};
+    if(!rec.nome){ toast("Informe o nome."); return; }
+    var ok = p.id? await dbUpdate("organograma", p.id, rec) : await dbInsert("organograma", rec);
+    if(ok) close();
+  });
+  var del = document.getElementById("og-del");
+  if(del) del.onclick = async function(){ if(!confirm("Remover do organograma?")) return; if(await dbDelete("organograma", p.id)) document.getElementById("modal-root").innerHTML=""; };
+}
+
+function wireEvolucao(){
+  var pt = document.getElementById("painel-plano-tile"); if(pt) pt.onclick=function(){ state.tab="evolucao"; evoSection="plano"; render(); window.scrollTo(0,0); };
+  Array.prototype.forEach.call(document.querySelectorAll("[data-evo-sec-tab]"), function(el){ el.onclick=function(){ evoSection=el.getAttribute("data-evo-sec-tab"); render(); }; });
+  Array.prototype.forEach.call(document.querySelectorAll("[data-evo-mes]"), function(el){ el.onclick=function(){ evoMes=el.getAttribute("data-evo-mes"); render(); }; });
+  Array.prototype.forEach.call(document.querySelectorAll("[data-plano-status]"), function(el){ el.onclick=async function(){
+    var t = (state.plano_tarefas||[]).filter(function(x){ return x.id===el.getAttribute("data-plano-status"); })[0]; if(!t) return;
+    var prox = STATUS_PLANO[(STATUS_PLANO.indexOf(t.status)+1)%STATUS_PLANO.length];
+    el.disabled = true;
+    await dbUpdate("plano_tarefas", t.id, {status:prox, concluido_em: prox==="Feito"? new Date().toISOString() : null});
+    if(prox==="Feito") toast("Feito! Mais um passo em 2027 💪");
+  }; });
+  Array.prototype.forEach.call(document.querySelectorAll("[data-plano-edit]"), function(el){ el.onclick=function(){ var t=(state.plano_tarefas||[]).filter(function(x){ return x.id===el.getAttribute("data-plano-edit"); })[0]; if(t) openPlanoTarefaModal(t); }; });
+  Array.prototype.forEach.call(document.querySelectorAll("[data-plano-nova]"), function(el){ el.onclick=function(){ openPlanoTarefaModal(null, el.getAttribute("data-plano-nova")); }; });
+  Array.prototype.forEach.call(document.querySelectorAll("[data-org-edit]"), function(el){ el.onclick=function(){ var p=(state.organograma||[]).filter(function(x){ return x.id===el.getAttribute("data-org-edit"); })[0]; if(p) openOrgModal(p); }; });
+  var orgNovo = document.getElementById("org-novo"); if(orgNovo) orgNovo.onclick=function(){ openOrgModal(null); };
+  Array.prototype.forEach.call(document.querySelectorAll("[data-pd-del]"), function(el){ el.onclick=async function(){ if(confirm("Remover este registro?")) await dbDelete("prospeccao_diaria", el.getAttribute("data-pd-del")); }; });
+  var pdSalvar = document.getElementById("pd-salvar");
+  if(pdSalvar) pdSalvar.onclick = async function(){
+    function n(id){ return parseInt(document.getElementById(id).value)||0; }
+    var rec = {data:document.getElementById("pd-data").value, pessoa:document.getElementById("pd-pessoa").value, abordagens:n("pd-ab"), conexoes:n("pd-con"), respostas:n("pd-resp"), reunioes:n("pd-reu"), propostas:n("pd-prop"), observacoes:document.getElementById("pd-obs").value.trim(), criado_por: currentUser()};
+    if(!rec.data){ toast("Informe a data."); return; }
+    pdSalvar.disabled = true;
+    var r = await sb.from("prospeccao_diaria").upsert(rec, {onConflict:"data,pessoa"});
+    if(r.error){ toast("Erro ao salvar: "+r.error.message); pdSalvar.disabled=false; return; }
+    toast(rec.abordagens>=30? "Dia salvo — meta de 30 abordagens batida! 🔥" : "Dia salvo.");
+    await reload("prospeccao_diaria");
+  };
+  var fpSalvar = document.getElementById("fp-salvar");
+  if(fpSalvar) fpSalvar.onclick = function(){
+    function pc(id){ return (parseFloat(document.getElementById(id).value)||0)/100; }
+    saveParams({ticket_medio: parseMoneyBR(document.getElementById("fp-ticket").value), conv_abordagem_reuniao: pc("fp-ar"), conv_reuniao_proposta: pc("fp-rp"), conv_proposta_venda: pc("fp-pv"), dias_uteis_mes: parseInt(document.getElementById("fp-dias").value)||21});
+  };
 }
 
 /* ================= CLIENTES: Excel (importar / exportar) ================= */
@@ -2759,7 +3226,10 @@ function metaValorDoMes(mk){
 function leadsGanhosDoMes(mk){
   return state.leads.filter(function(l){ return l.etapa==="Ganho" && l.data_ganho && monthKeyFromISO(l.data_ganho)===mk; });
 }
-function vendasValorDoMes(mk){ return leadsGanhosDoMes(mk).reduce(function(s,l){ return s+(l.valor_estimado||0); },0); }
+/* Meta de venda em R$ é de mensalidade (saúde/vida); consórcio tem funil e meta próprios (cartas de crédito). */
+function vendasValorDoMes(mk){ return leadsGanhosDoMes(mk).filter(function(l){ return l.produto!=="Consórcio"; }).reduce(function(s,l){ return s+(l.valor_estimado||0); },0); }
+function consorcioVendidoDoMes(mk){ return (state.consorcio_leads||[]).filter(function(l){ return l.etapa==="Ganho" && l.data_ganho && monthKeyFromISO(l.data_ganho)===mk; }).reduce(function(s,l){ return s+(Number(l.valor_credito)||0); },0); }
+function metaConsorcioDoMes(mk){ var m = state.metas_mensais.filter(function(x){ return x.mes===mk; })[0]; return m ? (Number(m.meta_consorcio)||0) : 0; }
 function vendasQtdDoMes(mk){ return leadsGanhosDoMes(mk).length; }
 function operadoraTag(l){
   if(!l.operadora) return "";
@@ -3149,6 +3619,7 @@ function viewFunil(){
 
   var pipeTiles = '<div class="tiles">'+
     tile("Negócios ganhos — "+monthLabel(mesAtual), vendasQtdMes, metaQtd? (faltamQtd>0? "Faltam "+faltamQtd+" para a meta de "+metaQtd : "Meta de "+metaQtd+" atingida! 🎉") : "Defina a meta (quantidade) em Parâmetros")+
+    tile("Vendido em "+monthLabel(mesAtual), fmtMoney(vendasValorDoMes(mesAtual)), metaValorDoMes(mesAtual)? "Meta "+fmtMoney(metaValorDoMes(mesAtual))+" · "+fmtPct(vendasValorDoMes(mesAtual)/metaValorDoMes(mesAtual))+" atingido" : "Sem meta para este mês")+
     tile("Valor em aberto no funil", fmtMoney(valorAberto), abertosFiltrados.length+" oportunidade(s)")+
     tile("Tarefas do funil atrasadas", tarefasAtrasadas.length, tarefasAtrasadas.length? "Veja a lista abaixo" : "Tudo em dia")+
   '</div>';
@@ -6507,6 +6978,8 @@ function wireActions(){
   wireEmpresas();
   wireOperadoras();
   wireFinanceiro();
+  wireFinanceiroCaixa();
+  wireEvolucao();
   var irCom = document.getElementById("btn-ir-comissao-cliente"); if(irCom) irCom.onclick = function(){ state.tab = "financeiro"; render(); window.scrollTo(0,0); };
   wireRetornos();
   wireRelatorios();
