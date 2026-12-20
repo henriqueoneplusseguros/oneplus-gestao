@@ -620,7 +620,7 @@ function navGrupoAberto(nome){ try { return localStorage.getItem("op-menu-"+nome
 /* Navegação no modelo do Koter: trilho estreito de seções (ícone + rótulo pequeno)
    e, ao lado, a coluna com as telas da seção atual. */
 var NAV_SECOES = [
-  {id:"inicio", label:"Início", icon:"grid", itens:["painel"]},
+  {id:"inicio", label:"Início", icon:"grid", itens:["painel","evolucao"]},
   {id:"clientes", label:"Clientes", icon:"users", itens:["clientes","consorcio_clientes"]},
   {id:"comercial", label:"Comercial", icon:"filter", itens:["funil","consorcio","retornos","relatorios","empresas","operadoras"]},
   {id:"implantacao", label:"Implantação", icon:"flag", itens:["implantacao"]},
