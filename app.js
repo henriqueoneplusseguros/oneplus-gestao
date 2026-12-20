@@ -2563,7 +2563,7 @@ function viewEvoFunil(){
   var vendasNec = meta? meta/P.ticket : 0;
   var propNec = vendasNec/P.pv, reuNec = propNec/P.rp, abNec = reuNec/P.ar;
   var reg = prospDoMes(mk);
-  var real = {ab: somaCampo(reg,"abordagens"), reu: somaCampo(reg,"reunioes"), prop: somaCampo(reg,"propostas"), vendas: vendasQtdDoMesSaude(mk), valor: vendasValorDoMes(mk)};
+  var real = {ab: somaCampo(reg,"abordagens")+somaCampo(reg,"ligacoes"), reu: somaCampo(reg,"reunioes"), prop: somaCampo(reg,"propostas"), vendas: vendasQtdDoMesSaude(mk), valor: vendasValorDoMes(mk)};
   var hoje = todayISO();
   var diasComRegistro = {}; reg.forEach(function(r){ diasComRegistro[r.data]=1; });
   function etapa(label, nec, feito, sub){
@@ -2584,21 +2584,23 @@ function viewEvoFunil(){
     tile("Consórcio (cartas)", metaCons? fmtMoney(cons)+" de "+fmtMoney(metaCons) : fmtMoney(cons), metaCons? pctTxt(cons/metaCons)+" da meta" : "Sem meta neste mês")+
   '</div>'+
   '<div class="card"><div class="card-head"><h2>Funil reverso de '+monthLabel(mk)+'</h2><div class="meta">o que precisa acontecer × o que já aconteceu</div></div><div class="card-body" style="padding-top:0;">'+
-    etapa("1. Abordagens", abNec, real.ab, "LinkedIn, telefone e WhatsApp · "+pctTxt(P.ar)+" viram reunião")+
+    etapa("1. Abordagens", abNec, real.ab, "LinkedIn/WhatsApp + ligações · "+pctTxt(P.ar)+" viram reunião")+
     etapa("2. Reuniões", reuNec, real.reu, pctTxt(P.rp)+" das reuniões viram proposta")+
     etapa("3. Propostas", propNec, real.prop, pctTxt(P.pv)+" das propostas fecham")+
     etapa("4. Vendas", vendasNec, real.vendas, "ticket médio de "+fmtMoney(P.ticket)+" · vendas = negócios ganhos no Funil Comercial")+
   '</div></div>'+
   '<div class="card"><div class="card-head"><h2>Registro do dia</h2><div class="meta">'+Object.keys(diasComRegistro).length+' dia(s) registrados em '+monthLabel(mk)+'</div></div><div class="card-body">'+
-    '<div class="field row3"><div class="field"><label>Data</label><input type="date" id="pd-data" value="'+hoje+'"></div><div class="field"><label>Pessoa</label><select id="pd-pessoa">'+["Henrique","Kelly"].map(function(n){ return '<option'+(n===(currentUserName()||"Henrique")?' selected':'')+'>'+n+'</option>'; }).join("")+'</select></div><div class="field"><label>Abordagens</label><input type="number" min="0" id="pd-ab"></div></div>'+
+    '<div class="field row3"><div class="field"><label>Data</label><input type="date" id="pd-data" value="'+hoje+'"></div><div class="field"><label>Pessoa</label><select id="pd-pessoa">'+["Henrique","Kelly"].map(function(n){ return '<option'+(n===(currentUserName()||"Henrique")?' selected':'')+'>'+n+'</option>'; }).join("")+'</select></div><div class="field"><label>Abordagens LinkedIn/WhatsApp (10h)</label><input type="number" min="0" id="pd-ab"></div></div>'+
+    '<div class="field row3"><div class="field"><label>Ligações feitas</label><input type="number" min="0" id="pd-lig"></div><div class="field"><label>Ligações atendidas (falou com alguém)</label><input type="number" min="0" id="pd-lig-at"></div><div class="field"><label>Horário das ligações</label><select id="pd-lig-hr">'+HORARIOS_LIGACAO.map(function(h){ return '<option'+(h==="14h–15h"?' selected':'')+'>'+h+'</option>'; }).join("")+'</select></div></div>'+
     '<div class="field row3"><div class="field"><label>Conexões aceitas</label><input type="number" min="0" id="pd-con"></div><div class="field"><label>Respostas</label><input type="number" min="0" id="pd-resp"></div><div class="field"><label>Reuniões marcadas</label><input type="number" min="0" id="pd-reu"></div></div>'+
     '<div class="field row2"><div class="field"><label>Propostas enviadas</label><input type="number" min="0" id="pd-prop"></div><div class="field"><label>Observação</label><input id="pd-obs" placeholder="opcional"></div></div>'+
     '<button class="btn btn-primary" id="pd-salvar" style="width:fit-content;margin-top:6px;">Salvar o dia</button>'+
     '<div class="muted" style="font-size:12.5px;margin-top:8px;">Salvar de novo na mesma data e pessoa substitui os números daquele dia.</div>'+
-    (reg.length? '<div class="tablewrap" style="margin-top:14px;"><table class="grid"><thead><tr><th>Data</th><th>Pessoa</th><th class="num">Abord.</th><th class="num">Conexões</th><th class="num">Respostas</th><th class="num">Reuniões</th><th class="num">Propostas</th><th></th></tr></thead><tbody>'+
-      reg.slice().sort(function(a,b){ return a.data<b.data?1:-1; }).map(function(r){ return '<tr><td>'+fmtDateISO(r.data)+'</td><td>'+escapeHtml(r.pessoa)+'</td><td class="num">'+(r.abordagens||0)+'</td><td class="num">'+(r.conexoes||0)+'</td><td class="num">'+(r.respostas||0)+'</td><td class="num">'+(r.reunioes||0)+'</td><td class="num">'+(r.propostas||0)+'</td><td><button class="linklike" data-pd-del="'+r.id+'">remover</button></td></tr>'; }).join("")+
+    (reg.length? '<div class="tablewrap" style="margin-top:14px;"><table class="grid"><thead><tr><th>Data</th><th>Pessoa</th><th class="num">Abord.</th><th class="num">Ligações</th><th class="num">Atendidas</th><th>Horário</th><th class="num">Conexões</th><th class="num">Respostas</th><th class="num">Reuniões</th><th class="num">Propostas</th><th></th></tr></thead><tbody>'+
+      reg.slice().sort(function(a,b){ return a.data<b.data?1:-1; }).map(function(r){ return '<tr><td>'+fmtDateISO(r.data)+'</td><td>'+escapeHtml(r.pessoa)+'</td><td class="num">'+(r.abordagens||0)+'</td><td class="num">'+(r.ligacoes||0)+'</td><td class="num">'+(r.ligacoes_atendidas||0)+'</td><td>'+escapeHtml(r.horario_ligacoes||"—")+'</td><td class="num">'+(r.conexoes||0)+'</td><td class="num">'+(r.respostas||0)+'</td><td class="num">'+(r.reunioes||0)+'</td><td class="num">'+(r.propostas||0)+'</td><td><button class="linklike" data-pd-del="'+r.id+'">remover</button></td></tr>'; }).join("")+
     '</tbody></table></div>' : '')+
   '</div></div>'+
+  viewMelhorHorario()+
   '<div class="card"><div class="card-head"><h2>Premissas do funil</h2><div class="meta">ajuste com os números reais conforme o ano anda</div></div><div class="card-body">'+
     '<div class="field row3">'+moneyFieldHtml("fp-ticket", P.ticket, "Ticket médio (mensalidade por venda)")+'<div class="field"><label>% abordagem → reunião</label><input type="number" step="0.1" id="fp-ar" value="'+(P.ar*100)+'"></div><div class="field"><label>% reunião → proposta</label><input type="number" step="0.1" id="fp-rp" value="'+(P.rp*100)+'"></div></div>'+
     '<div class="field row3"><div class="field"><label>% proposta → venda</label><input type="number" step="0.1" id="fp-pv" value="'+(P.pv*100)+'"></div><div class="field"><label>Dias úteis no mês</label><input type="number" step="1" id="fp-dias" value="'+P.dias+'"></div><div class="field"></div></div>'+
@@ -2606,6 +2608,21 @@ function viewEvoFunil(){
   '</div></div>';
 }
 function fmtNum(v){ return String(Math.round(v||0)); }
+var HORARIOS_LIGACAO = ["08h30–09h30","10h–11h","11h–12h","14h–15h","15h–16h","16h–17h"];
+/* Compara os horários de ligação com todos os registros: % de ligações atendidas e reuniões por 10 ligações. */
+function viewMelhorHorario(){
+  var regs = (state.prospeccao_diaria||[]).filter(function(r){ return (r.ligacoes||0)>0 && r.horario_ligacoes; });
+  if(!regs.length) return '<div class="card"><div class="card-head"><h2>Melhor horário para ligar</h2><div class="meta">aparece quando houver ligações registradas</div></div><div class="card-body"><div class="muted">Registre as ligações do dia com o horário. Depois de 2 a 3 semanas, este quadro mostra qual horário atende e converte mais.</div></div></div>';
+  var g = {};
+  regs.forEach(function(r){ var k=r.horario_ligacoes; g[k]=g[k]||{dias:0,lig:0,at:0,reu:0}; g[k].dias++; g[k].lig+=r.ligacoes||0; g[k].at+=r.ligacoes_atendidas||0; g[k].reu+=r.reunioes||0; });
+  var linhas = Object.keys(g).map(function(k){ var x=g[k]; return {h:k, dias:x.dias, lig:x.lig, at:x.at, reu:x.reu, taxa: x.lig? x.at/x.lig : 0}; }).sort(function(a,b){ return b.taxa-a.taxa; });
+  var melhor = linhas[0];
+  return '<div class="card"><div class="card-head"><h2>Melhor horário para ligar</h2><div class="meta">todos os registros · '+regs.length+' dia(s) com ligações</div></div><div class="card-body">'+
+    '<div class="tablewrap"><table class="grid"><thead><tr><th>Horário</th><th class="num">Dias</th><th class="num">Ligações</th><th class="num">Atendidas</th><th class="num">% atendidas</th><th class="num">Reuniões nesses dias</th></tr></thead><tbody>'+
+    linhas.map(function(l){ return '<tr'+(l===melhor && linhas.length>1?' style="font-weight:700;"':'')+'><td>'+escapeHtml(l.h)+(l===melhor && linhas.length>1?' <span class="pill pill-ok">melhor</span>':'')+'</td><td class="num">'+l.dias+'</td><td class="num">'+l.lig+'</td><td class="num">'+l.at+'</td><td class="num">'+pctTxt(l.taxa)+'</td><td class="num">'+l.reu+'</td></tr>'; }).join("")+
+    '</tbody></table></div>'+(regs.length<10? '<div class="muted" style="font-size:12.5px;margin-top:8px;">Ainda são poucos dias: espere umas 3 semanas de registros antes de fixar o horário.</div>' : '')+
+  '</div></div>';
+}
 function vendasQtdDoMesSaude(mk){ return leadsGanhosDoMes(mk).filter(function(l){ return l.produto!=="Consórcio"; }).length; }
 
 /* ---------- ORGANOGRAMA ---------- */
@@ -2665,7 +2682,7 @@ function wireEvolucao(){
   var pdSalvar = document.getElementById("pd-salvar");
   if(pdSalvar) pdSalvar.onclick = async function(){
     function n(id){ return parseInt(document.getElementById(id).value)||0; }
-    var rec = {data:document.getElementById("pd-data").value, pessoa:document.getElementById("pd-pessoa").value, abordagens:n("pd-ab"), conexoes:n("pd-con"), respostas:n("pd-resp"), reunioes:n("pd-reu"), propostas:n("pd-prop"), observacoes:document.getElementById("pd-obs").value.trim(), criado_por: currentUser()};
+    var rec = {data:document.getElementById("pd-data").value, pessoa:document.getElementById("pd-pessoa").value, abordagens:n("pd-ab"), ligacoes:n("pd-lig"), ligacoes_atendidas:n("pd-lig-at"), horario_ligacoes: n("pd-lig")? document.getElementById("pd-lig-hr").value : null, conexoes:n("pd-con"), respostas:n("pd-resp"), reunioes:n("pd-reu"), propostas:n("pd-prop"), observacoes:document.getElementById("pd-obs").value.trim(), criado_por: currentUser()};
     if(!rec.data){ toast("Informe a data."); return; }
     pdSalvar.disabled = true;
     var r = await sb.from("prospeccao_diaria").upsert(rec, {onConflict:"data,pessoa"});
