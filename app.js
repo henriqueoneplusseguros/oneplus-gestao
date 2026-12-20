@@ -47,7 +47,7 @@ var CONTENT_TEMPLATES = {
 var state = {
   session: null,
   tab: "painel",
-    clientes: [], dependentes: [], tarefas: [], reembolsos: [], agendamentos: [], leads: [], interacoes: [], metas_mensais: [], implantacoes: [], equipe: [], tabelas_precos_cliente: [], historico_reajustes: [], boletos_clientes: [], carencia_modelos: [], lead_notas: [], comissoes_recebidas: [], lead_anexos: [], lead_eventos: [], operadoras_central: [], consorcio_leads: [], consorcio_tarefas: [], consorcio_notas: [], lancamentos_financeiros: [], saldos_caixa: [], plano_tarefas: [], plano_caminhos: [], prospeccao_diaria: [], organograma: [], perfil: null, acessoNome: null,
+    clientes: [], dependentes: [], tarefas: [], reembolsos: [], agendamentos: [], leads: [], interacoes: [], metas_mensais: [], implantacoes: [], equipe: [], tabelas_precos_cliente: [], historico_reajustes: [], boletos_clientes: [], carencia_modelos: [], lead_notas: [], comissoes_recebidas: [], lead_anexos: [], lead_eventos: [], operadoras_central: [], consorcio_leads: [], consorcio_tarefas: [], consorcio_notas: [], lancamentos_financeiros: [], saldos_caixa: [], plano_tarefas: [], plano_caminhos: [], prospeccao_diaria: [], organograma: [], playbook: [], perfil: null, acessoNome: null,
   params: {taxa_imposto:0.085, percentual_vitalicio:0.02, parcelas_cheias:3, meta_mensal_padrao:0, meta_vendas_mensal:0},
   loading: true
 };
@@ -438,6 +438,8 @@ async function loadAll(){
     state.plano_caminhos = evo[1].error ? [] : (evo[1].data || []);
     state.prospeccao_diaria = evo[2].error ? [] : (evo[2].data || []);
     state.organograma = evo[3].error ? [] : (evo[3].data || []);
+    var pbR = await sb.from("playbook").select("*").order("ordem");
+    state.playbook = pbR.error ? null : (pbR.data || []);
     var evs = await sb.from("lead_eventos").select("*").order("criado_em");
     state.lead_eventos = evs.error ? [] : (evs.data || []);
     var opc = await sb.from("operadoras_central").select("*").order("operadora");
@@ -476,7 +478,8 @@ async function reload(table){
         plano_tarefas: function(){ return sb.from("plano_tarefas").select("*").order("ordem"); },
         plano_caminhos: function(){ return sb.from("plano_caminhos").select("*").order("ordem"); },
         prospeccao_diaria: function(){ return sb.from("prospeccao_diaria").select("*").order("data",{ascending:false}); },
-        organograma: function(){ return sb.from("organograma").select("*").order("ordem"); }
+        organograma: function(){ return sb.from("organograma").select("*").order("ordem"); },
+        playbook: function(){ return sb.from("playbook").select("*").order("ordem"); }
   };
   var r = await map[table]();
   if(r.error){ console.error(r.error); toast("Erro ao atualizar "+table); return; }
@@ -578,6 +581,7 @@ var NAV = [
   {id:"evolucao", label:"Evolução 2027", icon:"chart"},
   {id:"clientes", label:"Clientes", icon:"users"},
   {id:"funil", label:"Funil Comercial", icon:"filter"},
+  {id:"playbook", label:"Playbook de prospecção", icon:"message"},
   {id:"consorcio", label:"Funil Consórcio", icon:"coins"},
   {id:"consorcio_clientes", label:"Clientes Consórcio", icon:"coins"},
   {id:"retornos", label:"Contatos futuros", icon:"clock"},
@@ -611,7 +615,7 @@ var ICONS = {
 var NAV_GRUPOS = [
   {nome:null, itens:["painel","evolucao"]},
   {nome:null, itens:["clientes"]},
-  {nome:"Comercial", itens:["funil","consorcio","retornos","relatorios","empresas"]},
+  {nome:"Comercial", itens:["funil","playbook","consorcio","retornos","relatorios","empresas"]},
   {nome:null, itens:["implantacao"]},
   {nome:"Concierge", itens:["tarefas","agenda","posvenda"]},
   {nome:"Gestão", itens:["financeiro","parametros"]}
@@ -622,7 +626,7 @@ function navGrupoAberto(nome){ try { return localStorage.getItem("op-menu-"+nome
 var NAV_SECOES = [
   {id:"inicio", label:"Início", icon:"grid", itens:["painel","evolucao"]},
   {id:"clientes", label:"Clientes", icon:"users", itens:["clientes","consorcio_clientes"]},
-  {id:"comercial", label:"Comercial", icon:"filter", itens:["funil","consorcio","retornos","relatorios","empresas","operadoras"]},
+  {id:"comercial", label:"Comercial", icon:"filter", itens:["funil","playbook","consorcio","retornos","relatorios","empresas","operadoras"]},
   {id:"implantacao", label:"Implantação", icon:"flag", itens:["implantacao"]},
   {id:"concierge", label:"Concierge", icon:"heart", itens:["tarefas","agenda","posvenda"]},
   {id:"gestao", label:"Gestão", icon:"sliders", itens:["financeiro","parametros"]}
@@ -684,6 +688,7 @@ function render(){
   if(state.loading){ main.innerHTML = '<div class="empty">Carregando…</div>'; return; }
   if(state.tab==="painel") main.innerHTML = viewPainel();
   else if(state.tab==="evolucao") main.innerHTML = viewEvolucao();
+  else if(state.tab==="playbook") main.innerHTML = viewPlaybook();
   else if(state.tab==="clientes") main.innerHTML = viewClientes();
   else if(state.tab==="funil") main.innerHTML = viewFunil();
   else if(state.tab==="consorcio") main.innerHTML = viewConsorcio();
@@ -2673,6 +2678,75 @@ function wireEvolucao(){
     function pc(id){ return (parseFloat(document.getElementById(id).value)||0)/100; }
     saveParams({ticket_medio: parseMoneyBR(document.getElementById("fp-ticket").value), conv_abordagem_reuniao: pc("fp-ar"), conv_reuniao_proposta: pc("fp-rp"), conv_proposta_venda: pc("fp-pv"), dias_uteis_mes: parseInt(document.getElementById("fp-dias").value)||21});
   };
+}
+
+/* ================= PLAYBOOK DE PROSPECÇÃO: cliente ideal, cadência e objeções =================
+   Textos guardados na tabela "playbook" (um por canal e dia). Hoje: copiar e colar.
+   Depois: o mesmo texto vira envio pelo sistema (Twilio/WhatsApp), sem reescrever nada. */
+var pbSection = "cadencia"; // icp | cadencia | objecoes
+var pbVars = {nome:"", empresa:""};
+var PB_CANAIS = ["LinkedIn","Telefone","WhatsApp","E-mail","Objeção","Perfil","Sinais","Qualificação"];
+function pbPreencher(txt){
+  return String(txt||"").replace(/\{nome\}/g, pbVars.nome || "{nome}").replace(/\{empresa\}/g, pbVars.empresa || "{empresa}");
+}
+function pbCanalPill(c){
+  var cor = {LinkedIn:"pill-ok", WhatsApp:"pill-ok", Telefone:"pill-warn", "E-mail":"pill-muted"}[c] || "pill-muted";
+  return '<span class="pill '+cor+'">'+escapeHtml(c||"")+'</span>';
+}
+function viewPlaybook(){
+  var header = '<div class="topbar"><div><h1>Playbook de prospecção</h1><div class="desc">Cliente ideal, cadência de 14 dias e respostas para objeções</div></div><button class="btn btn-primary" id="pb-novo">+ Mensagem</button></div>'+
+    '<div class="tabs2">'+tabbtn("pb-sec","icp","Cliente ideal",pbSection)+tabbtn("pb-sec","cadencia","Cadência de 14 dias",pbSection)+tabbtn("pb-sec","objecoes","Objeções",pbSection)+'</div>';
+  if(state.playbook===null) return header + '<div class="card"><div class="card-body"><div class="empty">Falta ativar o playbook no banco de dados: rode o arquivo <b>migracao-playbook-2026-12.sql</b> no Supabase.</div></div></div>';
+  var itens = (state.playbook||[]).filter(function(p){ return p.secao===pbSection; }).sort(function(a,b){ return ((a.dia||0)-(b.dia||0)) || ((a.ordem||0)-(b.ordem||0)); });
+  var vars = pbSection==="icp" ? '' :
+    '<div class="card"><div class="card-body"><div class="field row2"><div class="field"><label>Nome do contato</label><input id="pb-nome" placeholder="ex.: Mariana" value="'+escapeHtml(pbVars.nome)+'"></div><div class="field"><label>Empresa</label><input id="pb-empresa" placeholder="ex.: Grupo Exemplo" value="'+escapeHtml(pbVars.empresa)+'"></div></div>'+
+    '<div class="muted" style="font-size:12.5px;">Preencha e as mensagens abaixo já saem personalizadas. Depois é só copiar e colar.</div></div></div>';
+  var cards = itens.map(function(p){
+    var cab = pbSection==="cadencia" ? '<span class="tag">Dia '+(p.dia||"—")+'</span> '+pbCanalPill(p.canal)+' ' : (pbSection==="objecoes"? '' : pbCanalPill(p.canal)+' ');
+    return '<div class="card"><div class="card-head"><h2 style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">'+cab+escapeHtml(p.titulo)+'</h2>'+
+      '<div class="rowflex" style="gap:10px;">'+(pbSection!=="icp"? '<button class="btn btn-ghost btn-sm" data-pb-copiar="'+p.id+'">Copiar</button>' : '')+'<button class="linklike" data-pb-edit="'+p.id+'">editar</button></div></div>'+
+      '<div class="card-body"><div data-pb-texto="'+p.id+'" style="white-space:pre-wrap;line-height:1.55;">'+escapeHtml(pbSection==="icp"? p.texto : pbPreencher(p.texto))+'</div></div></div>';
+  }).join("");
+  var rodape = pbSection==="cadencia" ? '<div class="helpbox" style="margin-top:6px;">Ritmo: dia 1 convite, dia 2 mensagem, dia 4 ligação, dia 6 caso real, dia 9 WhatsApp e dia 14 encerramento. Cada contato que responder vira oportunidade no Funil Comercial. Próximo passo do sistema: enviar o WhatsApp direto daqui, por um número novo (Twilio).</div>' : '';
+  return header + vars + (cards || '<div class="card"><div class="card-body"><div class="empty">Nada aqui ainda.</div></div></div>') + rodape;
+}
+function openPlaybookModal(p){
+  p = p || {secao: pbSection, canal: pbSection==="objecoes"? "Objeção" : "LinkedIn", dia: null, ordem: 0};
+  var body = '<div class="field row3"><div class="field"><label>Seção</label><select id="pbm-sec">'+[["icp","Cliente ideal"],["cadencia","Cadência"],["objecoes","Objeções"]].map(function(s){ return '<option value="'+s[0]+'"'+(s[0]===p.secao?' selected':'')+'>'+s[1]+'</option>'; }).join("")+'</select></div>'+
+    '<div class="field"><label>Canal</label><select id="pbm-canal">'+PB_CANAIS.map(function(c){ return '<option'+(c===p.canal?' selected':'')+'>'+c+'</option>'; }).join("")+'</select></div>'+
+    '<div class="field"><label>Dia da cadência</label><input type="number" id="pbm-dia" value="'+(p.dia==null?"":p.dia)+'"></div></div>'+
+    '<div class="field"><label>Título</label><input id="pbm-titulo" value="'+escapeHtml(p.titulo||"")+'"></div>'+
+    '<div class="field"><label>Texto (use {nome} e {empresa})</label><textarea id="pbm-texto" rows="10">'+escapeHtml(p.texto||"")+'</textarea></div>'+
+    (p.id? '<div style="margin-top:10px;"><button type="button" class="linklike" id="pbm-del" style="color:var(--danger)">Excluir esta mensagem</button></div>' : '');
+  openModal(p.id? "Editar mensagem" : "Nova mensagem", body, async function(close){
+    var rec = {secao:document.getElementById("pbm-sec").value, canal:document.getElementById("pbm-canal").value,
+      dia: document.getElementById("pbm-dia").value===""? null : parseInt(document.getElementById("pbm-dia").value),
+      titulo:document.getElementById("pbm-titulo").value.trim(), texto:document.getElementById("pbm-texto").value};
+    if(!rec.titulo || !rec.texto.trim()){ toast("Preencha título e texto."); return; }
+    if(!p.id) rec.ordem = (state.playbook||[]).filter(function(x){ return x.secao===rec.secao; }).length+1;
+    var ok = p.id? await dbUpdate("playbook", p.id, rec) : await dbInsert("playbook", rec);
+    if(ok){ pbSection = rec.secao; close(); render(); }
+  });
+  var del = document.getElementById("pbm-del");
+  if(del) del.onclick = async function(){ if(!confirm("Excluir esta mensagem?")) return; if(await dbDelete("playbook", p.id)) document.getElementById("modal-root").innerHTML=""; };
+}
+function wirePlaybook(){
+  if(state.tab!=="playbook") return;
+  Array.prototype.forEach.call(document.querySelectorAll("[data-pb-sec-tab]"), function(el){ el.onclick=function(){ pbSection=el.getAttribute("data-pb-sec-tab"); render(); }; });
+  var novo = document.getElementById("pb-novo"); if(novo) novo.onclick = function(){ openPlaybookModal(null); };
+  function item(id){ return (state.playbook||[]).filter(function(x){ return x.id===id; })[0]; }
+  function atualizarTextos(){
+    Array.prototype.forEach.call(document.querySelectorAll("[data-pb-texto]"), function(el){ var p=item(el.getAttribute("data-pb-texto")); if(p) el.textContent = pbPreencher(p.texto); });
+  }
+  ["nome","empresa"].forEach(function(k){ var el=document.getElementById("pb-"+k); if(el) el.oninput=function(){ pbVars[k]=el.value.trim(); atualizarTextos(); }; });
+  Array.prototype.forEach.call(document.querySelectorAll("[data-pb-copiar]"), function(b){ b.onclick=function(){
+    var p=item(b.getAttribute("data-pb-copiar")); if(!p) return;
+    var t = pbPreencher(p.texto);
+    if(/\{nome\}|\{empresa\}/.test(t)) toast("Dica: preencha nome e empresa lá em cima antes de copiar.");
+    if(navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(function(){ toast("Mensagem copiada — é só colar."); }, function(){ window.prompt("Copie o texto:", t); });
+    else window.prompt("Copie o texto:", t);
+  }; });
+  Array.prototype.forEach.call(document.querySelectorAll("[data-pb-edit]"), function(b){ b.onclick=function(){ var p=item(b.getAttribute("data-pb-edit")); if(p) openPlaybookModal(p); }; });
 }
 
 /* ================= CLIENTES: Excel (importar / exportar) ================= */
@@ -6980,6 +7054,7 @@ function wireActions(){
   wireFinanceiro();
   wireFinanceiroCaixa();
   wireEvolucao();
+  wirePlaybook();
   var irCom = document.getElementById("btn-ir-comissao-cliente"); if(irCom) irCom.onclick = function(){ state.tab = "financeiro"; render(); window.scrollTo(0,0); };
   wireRetornos();
   wireRelatorios();
